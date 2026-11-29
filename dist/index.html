@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Urban Escape - First Person Runner</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 0;
+        background-color: #0D1117;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        height: 100vh;
+        width: 100vw;
+        overflow: hidden;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        user-select: none;
+      }
+      #game-container {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+      }
+      #webcam-container {
+        position: absolute;
+        top: 12px;
+        right: 12px;
+        width: 140px;
+        height: 105px;
+        border: 2px solid #2EC4B6;
+        border-radius: 6px;
+        overflow: hidden;
+        background: rgba(13, 17, 23, 0.85);
+        display: none;
+        z-index: 999;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.6);
+      }
+      #webcam-preview {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        transform: scaleX(-1);
+      }
+      #webcam-indicator {
+        position: absolute;
+        bottom: 4px;
+        left: 4px;
+        right: 4px;
+        font-size: 10px;
+        color: #2EC4B6;
+        text-align: center;
+        background: rgba(0, 0, 0, 0.7);
+        border-radius: 3px;
+        padding: 2px 0;
+      }
+    </style>
+    <script type="module" crossorigin src="/assets/index-CNUT51lt.js"></script>
+  </head>
+  <body>
+    <div id="game-container"></div>
+    <div id="webcam-container">
+      <video id="webcam-preview" autoplay playsinline muted></video>
+      <div id="webcam-indicator">Gestos activos</div>
+    </div>
+  </body>
+</html>
