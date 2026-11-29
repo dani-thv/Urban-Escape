@@ -38,6 +38,11 @@ export class PlayerState {
     return false;
   }
 
+  setLane(lane) {
+    this.lane = Phaser.Math.Clamp(lane, GAME_CONSTANTS.LANE_LEFT, GAME_CONSTANTS.LANE_RIGHT);
+    this.targetPlayerX = this.lane * GAME_CONSTANTS.LANE_WIDTH;
+  }
+
   jump() {
     if (!this.isJumping && !this.isDucking) {
       this.isJumping = true;
@@ -61,6 +66,8 @@ export class PlayerState {
       this.changeLane(-1);
     } else if (actions.moveRight) {
       this.changeLane(1);
+    } else if (actions.targetLane !== null && actions.targetLane !== undefined) {
+      this.setLane(actions.targetLane);
     }
 
     if (actions.jump) {

@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { GAME_CONSTANTS, ASSET_KEYS, COLORS } from '../config/GameConfig.js';
+import { GAME_CONSTANTS, ASSET_KEYS, COLORS, OBJECT_SIZES } from '../config/GameConfig.js';
 import { PerspectiveEngine } from '../systems/PerspectiveEngine.js';
 
 export const OBJECT_TYPES = {
@@ -34,10 +34,35 @@ export class WorldObject {
     this.sprite.setOrigin(0.5, 1.0); // Origin at bottom-center of the object
     this.sprite.setVisible(false);
 
-    // Initial scale and adjustments
-    if (this.type === OBJECT_TYPES.FOOD_STAND_DUCK) {
-      // Stand awning is positioned slightly higher to leave duck clearance below
-      this.worldY = GAME_CONSTANTS.BASE_WORLD_Y + 15;
+    // Fit the texture inside its world-space box (keeps every object within one lane)
+    const size = this.getSize(type);
+    this.size = size;
+    this.fitScale = Math.min(size.width / this.sprite.width, size.height / this.sprite.height);
+
+    // Note: in this projection a smaller worldY is higher on screen
+    this.baseY = GAME_CONSTANTS.BASE_WORLD_Y;
+    if (type === OBJECT_TYPES.HEAL_ITEM) {
+      this.baseY -= 36; // Floating above the ground
+    }
+    this.worldY = this.baseY;
+
+    // Rising particles for the neon shortcut
+    this.particles = null;
+    if (type === OBJECT_TYPES.SHORTCUT) {
+      this.particles = scene.add.graphics();
+    }
+  }
+
+  getSize(type) {
+    switch (type) {
+      case OBJECT_TYPES.FOOD_STAND_DUCK:
+        return OBJECT_SIZES.STAND;
+      case OBJECT_TYPES.SHORTCUT:
+        return OBJECT_SIZES.SHORTCUT;
+      case OBJECT_TYPES.HEAL_ITEM:
+        return OBJECT_SIZES.ITEM;
+      default:
+        return OBJECT_SIZES.BARRIER;
     }
   }
 
@@ -62,10 +87,11 @@ export class WorldObject {
     // Advance towards camera
     this.z -= playerSpeed * deltaSeconds;
 
-    // Hover animation for collectibles
-    if (this.type === OBJECT_TYPES.HEAL_ITEM || this.type === OBJECT_TYPES.SHORTCUT) {
-      this.hoverPhase += deltaSeconds * 4;
-      this.worldY = GAME_CONSTANTS.BASE_WORLD_Y + Math.sin(this.hoverPhase) * 12;
+    this.hoverPhase += deltaSeconds * 4;
+
+    // Bounce animation for the healing item
+    if (this.type === OBJECT_TYPES.HEAL_ITEM) {
+      this.worldY = this.baseY + Math.sin(this.hoverPhase) * 10;
     }
 
     if (this.z < GAME_CONSTANTS.DESPAWN_Z) {
@@ -76,6 +102,7 @@ export class WorldObject {
   render(playerX, cameraY) {
     if (this.despawned || this.collected || !this.sprite.active) {
       this.sprite.setVisible(false);
+      if (this.particles) this.particles.clear();
       return;
     }
 
@@ -84,9 +111,16 @@ export class WorldObject {
     if (proj.visible) {
       this.sprite.setVisible(true);
       this.sprite.setPosition(proj.x, proj.y);
-      this.sprite.setScale(proj.scale);
-      // Closer objects appear in front
-      this.sprite.setDepth(Math.round(GAME_CONSTANTS.Z_MAX - this.z));
+      const scale = proj.scale * this.fitScale;
+      this.sprite.setScale(scale);
+      // Fake spin + wobble for the healing item
+      if (this.type === OBJECT_TYPES.HEAL_ITEM) {
+        this.sprite.scaleX = scale * (0.7 + 0.3 * Math.abs(Math.cos(this.hoverPhase * 0.7)));
+        this.sprite.setAngle(Math.sin(this.hoverPhase * 0.5) * 8);
+      }
+      // Closer objects appear in front (offset keeps them above road and scenery)
+      const depth = 10 + Math.round(GAME_CONSTANTS.Z_MAX - this.z);
+      this.sprite.setDepth(depth);
 
       // Optional comic fade-in near horizon
       if (this.z > 800) {
@@ -94,8 +128,33 @@ export class WorldObject {
       } else {
         this.sprite.setAlpha(1);
       }
+
+      if (this.particles) {
+        this.renderParticles(proj, depth + 0.5);
+      }
     } else {
       this.sprite.setVisible(false);
+      if (this.particles) this.particles.clear();
+    }
+  }
+
+  renderParticles(proj, depth) {
+    const { width, height } = this.size;
+    const g = this.particles;
+    g.clear();
+    g.setDepth(depth);
+    g.fillStyle(COLORS.NEON_CYAN, 1);
+
+    const count = 14;
+    for (let i = 0; i < count; i++) {
+      const rise = (this.hoverPhase * 0.18 + i / count) % 1;
+      const offsetX = (((i * 37) % count) / (count - 1) - 0.5) * width * 0.8;
+      g.setAlpha(this.sprite.alpha);
+      g.fillCircle(
+        proj.x + offsetX * proj.scale,
+        proj.y - rise * height * proj.scale,
+        Math.max(1, 4 * proj.scale * (1 - rise * 0.6))
+      );
     }
   }
 
@@ -176,6 +235,10 @@ export class WorldObject {
     this.despawned = true;
     if (this.sprite) {
       this.sprite.destroy();
+    }
+    if (this.particles) {
+      this.particles.destroy();
+      this.particles = null;
     }
   }
 }

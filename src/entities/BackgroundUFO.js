@@ -1,0 +1,114 @@
+import Phaser from 'phaser';
+import { GAME_CONSTANTS, COLORS } from '../config/GameConfig.js';
+
+const GROUND_OF_BEAM = 340; // Screen Y of the distant rooftops / horizon
+
+/**
+ * Comic flying saucer in the night sky. Flies a curved path, hovers for a
+ * moment (sometimes projecting an abduction beam) and leaves with a light trail.
+ */
+export class BackgroundUFO {
+  constructor(scene) {
+    this.graphics = scene.add.graphics().setDepth(1.5);
+    this.finished = false;
+    this.time = 0;
+
+    const fromLeft = Math.random() < 0.5;
+    this.direction = fromLeft ? 1 : -1;
+    this.size = Phaser.Math.FloatBetween(0.55, 1.1); // Smaller = farther away
+    this.hasBeam = this.size < 0.85 && Math.random() < 0.7;
+    this.beamColor = Math.random() < 0.5 ? COLORS.NEON_CYAN : COLORS.ENERGY_GREEN;
+
+    this.start = { x: fromLeft ? -80 : GAME_CONSTANTS.WIDTH + 80, y: Phaser.Math.Between(95, 200) };
+    this.hover = { x: Phaser.Math.Between(340, 940), y: Phaser.Math.Between(165, 210) };
+    this.exit = { x: fromLeft ? GAME_CONSTANTS.WIDTH + 250 : -250, y: Phaser.Math.Between(60, 130) };
+
+    this.x = this.start.x;
+    this.y = this.start.y;
+
+    this.enterDuration = 3.2;
+    this.hoverDuration = this.hasBeam ? 3.0 : Phaser.Math.FloatBetween(0.6, 1.6);
+    this.exitDuration = 1.1;
+    this.trail = [];
+  }
+
+  update(deltaSeconds) {
+    this.time += deltaSeconds;
+    const hoverStart = this.enterDuration;
+    const exitStart = hoverStart + this.hoverDuration;
+    let beam = 0;
+
+    if (this.time < hoverStart) {
+      // Curved approach
+      const t = Phaser.Math.Easing.Sine.Out(this.time / this.enterDuration);
+      this.x = Phaser.Math.Linear(this.start.x, this.hover.x, t);
+      this.y = Phaser.Math.Linear(this.start.y, this.hover.y, t) + Math.sin(t * Math.PI) * 55;
+    } else if (this.time < exitStart) {
+      const t = this.time - hoverStart;
+      this.x = this.hover.x;
+      this.y = this.hover.y + Math.sin(t * 4) * 4;
+      if (this.hasBeam) {
+        // Fade the beam in and out
+        beam = Math.min(1, t * 2, (this.hoverDuration - t) * 2);
+      }
+    } else {
+      // Accelerate away
+      const t = Math.min(1, (this.time - exitStart) / this.exitDuration);
+      const e = Phaser.Math.Easing.Cubic.In(t);
+      this.x = Phaser.Math.Linear(this.hover.x, this.exit.x, e);
+      this.y = Phaser.Math.Linear(this.hover.y, this.exit.y, e);
+      this.trail.push({ x: this.x, y: this.y });
+      if (this.trail.length > 10) this.trail.shift();
+      if (t >= 1) this.finished = true;
+    }
+
+    this.draw(beam);
+  }
+
+  draw(beam) {
+    const g = this.graphics;
+    const s = this.size;
+    const { x, y } = this;
+    g.clear();
+
+    // Light trail
+    for (let i = 1; i < this.trail.length; i++) {
+      g.lineStyle(i * s, COLORS.NEON_CYAN, i / this.trail.length * 0.6);
+      g.lineBetween(this.trail[i - 1].x, this.trail[i - 1].y, this.trail[i].x, this.trail[i].y);
+    }
+
+    // Abduction cone
+    if (beam > 0) {
+      g.fillStyle(this.beamColor, 0.18 * beam);
+      g.beginPath();
+      g.moveTo(x - 14 * s, y + 8 * s);
+      g.lineTo(x + 14 * s, y + 8 * s);
+      g.lineTo(x + 70 * s, GROUND_OF_BEAM);
+      g.lineTo(x - 70 * s, GROUND_OF_BEAM);
+      g.closePath();
+      g.fillPath();
+    }
+
+    // Cyan dome
+    g.fillStyle(COLORS.NEON_CYAN, 1);
+    g.fillEllipse(x, y - 8 * s, 38 * s, 28 * s);
+    g.lineStyle(3, COLORS.ASPHALT_BLACK, 1);
+    g.strokeEllipse(x, y - 8 * s, 38 * s, 28 * s);
+
+    // Saucer hull
+    g.fillStyle(COLORS.METALLIC_GRAY, 1);
+    g.fillEllipse(x, y + 2 * s, 92 * s, 24 * s);
+    g.strokeEllipse(x, y + 2 * s, 92 * s, 24 * s);
+
+    // Blinking lower lights
+    const phase = Math.floor(this.time * 6) % 2;
+    for (let i = 0; i < 5; i++) {
+      g.fillStyle((i + phase) % 2 === 0 ? COLORS.WARM_ORANGE : COLORS.ALARM_RED, 1);
+      g.fillCircle(x + (i - 2) * 17 * s, y + 6 * s, 3.5 * s);
+    }
+  }
+
+  destroy() {
+    this.graphics.destroy();
+  }
+}

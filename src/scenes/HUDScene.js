@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { GAME_CONSTANTS, COLORS, ASSET_KEYS } from '../config/GameConfig.js';
+import { GAME_CONSTANTS, COLORS, ASSET_KEYS, HAND_CONTROL } from '../config/GameConfig.js';
+import { handTracker } from '../input/HandTracker.js';
 
 export class HUDScene extends Phaser.Scene {
   constructor() {
@@ -119,6 +120,60 @@ export class HUDScene extends Phaser.Scene {
       yoyo: true,
       repeat: -1
     });
+
+    // 9. Hand position indicator (bottom-left, only while the camera is on)
+    this.handIndicator = this.add.graphics().setDepth(30);
+    this.handLabel = this.add.text(24, HEIGHT - 62, '', {
+      fontFamily: 'system-ui, -apple-system, sans-serif',
+      fontSize: '12px',
+      fontStyle: '800',
+      color: COLORS.STR.NEON_CYAN,
+      stroke: COLORS.STR.ASPHALT_BLACK,
+      strokeThickness: 3
+    }).setDepth(31);
+  }
+
+  updateHandIndicator() {
+    this.handIndicator.clear();
+    if (!handTracker.isRunning) {
+      this.handLabel.setText('');
+      return;
+    }
+
+    const x = 24;
+    const y = GAME_CONSTANTS.HEIGHT - 42;
+    const w = 180;
+    const h = 22;
+    const leftEdge = x + w * HAND_CONTROL.LEFT_LIMIT;
+    const rightEdge = x + w * HAND_CONTROL.RIGHT_LIMIT;
+
+    this.handIndicator.fillStyle(COLORS.ASPHALT_BLACK, 0.8);
+    this.handIndicator.fillRoundedRect(x, y, w, h, 5);
+
+    if (handTracker.handVisible) {
+      const zoneX = [x, leftEdge, rightEdge, x + w];
+      const i = handTracker.zone + 1;
+      this.handIndicator.fillStyle(COLORS.CONCRETE_GRAY, 0.9);
+      this.handIndicator.fillRect(zoneX[i], y + 2, zoneX[i + 1] - zoneX[i], h - 4);
+    }
+
+    this.handIndicator.lineStyle(2, COLORS.METALLIC_GRAY, 0.9);
+    this.handIndicator.strokeRoundedRect(x, y, w, h, 5);
+    this.handIndicator.lineBetween(leftEdge, y, leftEdge, y + h);
+    this.handIndicator.lineBetween(rightEdge, y, rightEdge, y + h);
+
+    if (handTracker.handVisible) {
+      this.handIndicator.fillStyle(COLORS.NEON_CYAN, 1);
+      this.handIndicator.fillCircle(x + 7 + handTracker.normX * (w - 14), y + h / 2, 7);
+    }
+
+    if (!handTracker.handVisible) {
+      this.handLabel.setText('MUESTRA TU MANO');
+    } else if (handTracker.isCalibrating()) {
+      this.handLabel.setText('CALIBRANDO... MANO QUIETA');
+    } else {
+      this.handLabel.setText('MANO DETECTADA  [C] RECALIBRAR');
+    }
   }
 
   updateVignette(alpha) {
@@ -136,6 +191,8 @@ export class HUDScene extends Phaser.Scene {
 
   update() {
     if (!this.chaseSystem) return;
+
+    this.updateHandIndicator();
 
     const { WIDTH } = GAME_CONSTANTS;
     const health = this.chaseSystem.health;

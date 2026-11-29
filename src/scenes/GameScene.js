@@ -6,14 +6,11 @@ import { SpawnerSystem } from '../systems/SpawnerSystem.js';
 import { AudioManager } from '../systems/AudioManager.js';
 import { PlayerState } from '../entities/PlayerState.js';
 import { InputManager } from '../input/InputManager.js';
+import { BackgroundEffects } from '../systems/BackgroundEffects.js';
 
 export class GameScene extends Phaser.Scene {
   constructor() {
     super('GameScene');
-  }
-
-  init(data) {
-    this.initialCameraActive = !!data.cameraActive;
   }
 
   create() {
@@ -30,17 +27,15 @@ export class GameScene extends Phaser.Scene {
     this.roadZOffset = 0;
     this.segmentLength = 60; // World Z units per dashed line segment
 
-    // Activate camera gestures if requested from menu
-    if (this.initialCameraActive) {
-      this.inputManager.toggleWebcamGesture();
-    }
-
     // 2. Background Layers (Parallax setup)
     this.bgFar = this.add.image(WIDTH / 2, HEIGHT / 2, ASSET_KEYS.IMAGES.BG_FAR).setDepth(1);
     this.bgMid = this.add.image(WIDTH / 2, HEIGHT / 2, ASSET_KEYS.IMAGES.BG_MID).setDepth(2);
 
     // 3. Pseudo-3D Road Graphics Canvas
     this.roadGraphics = this.add.graphics().setDepth(3);
+
+    // UFOs, side buildings, ashes and speed lines
+    this.backgroundEffects = new BackgroundEffects(this);
 
     // 4. Start Ambient Audio
     this.audioManager.startAmbient();
@@ -49,8 +44,7 @@ export class GameScene extends Phaser.Scene {
     this.scene.launch('HUDScene', { chaseSystem: this.chaseSystem });
 
     // Handle scene shutdown / cleanup
-    this.events.on('shutdown', this.cleanup, this);
-    this.events.on('destroy', this.cleanup, this);
+    this.events.once('shutdown', this.cleanup, this);
   }
 
   update(time, delta) {
@@ -59,8 +53,8 @@ export class GameScene extends Phaser.Scene {
     // 1. Process Unified Player Actions
     const actions = this.inputManager.getActions();
 
-    if (actions.toggleCamera) {
-      this.inputManager.toggleWebcamGesture();
+    if (actions.cameraKey) {
+      this.inputManager.handleCameraKey(actions.cameraOff);
     }
 
     // 2. Update Player Entity & Movement
@@ -74,6 +68,8 @@ export class GameScene extends Phaser.Scene {
 
     // 5. Render Pseudo-3D Road & Parallax
     this.renderRoadAndParallax(deltaSeconds);
+
+    this.backgroundEffects.update(deltaSeconds, this.chaseSystem, this.playerState);
 
     // 6. Render & Check Collisions for all Active World Objects
     this.processObjectsAndCollisions();
@@ -243,9 +239,6 @@ export class GameScene extends Phaser.Scene {
   cleanup() {
     if (this.audioManager) {
       this.audioManager.destroy();
-    }
-    if (this.inputManager) {
-      this.inputManager.destroy();
     }
     if (this.spawnerSystem) {
       this.spawnerSystem.clearAll();

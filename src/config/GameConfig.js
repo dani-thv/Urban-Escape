@@ -30,7 +30,36 @@ export const GAME_CONSTANTS = {
   // Spawning distances
   SPAWN_Z: 1000,
   DESPAWN_Z: 10,
-  COLLISION_Z_THRESHOLD: 45
+  COLLISION_Z_THRESHOLD: 45,
+
+  // Obstacle sizing (world units)
+  PLAYER_HEIGHT: 160,
+  LANE_FILL: 0.75 // No object may be wider than 75% of its lane
+};
+
+const MAX_OBJECT_WIDTH = GAME_CONSTANTS.LANE_WIDTH * GAME_CONSTANTS.LANE_FILL;
+const H = GAME_CONSTANTS.PLAYER_HEIGHT;
+
+// World-space bounding boxes. Procedural textures are drawn at 2x these sizes.
+export const OBJECT_SIZES = {
+  BARRIER: { width: 190, height: Math.floor(H * 0.35) },
+  STAND: { width: MAX_OBJECT_WIDTH, height: H, clearance: H * 0.45 },
+  SHORTCUT: { width: MAX_OBJECT_WIDTH, height: 200 },
+  ITEM: { width: 60, height: 60 }
+};
+
+export const HAND_CONTROL = {
+  INFERENCE_INTERVAL_MS: 32, // ~30 Hz (small tolerance for frame jitter)
+  EMA_ALPHA: 0.35,
+  ACTIVE_MIN: 0.18,
+  ACTIVE_MAX: 0.82,
+  LEFT_LIMIT: 0.36,
+  RIGHT_LIMIT: 0.64,
+  CALIBRATION_MS: 1500,
+  VERTICAL_THRESHOLD: 0.14,
+  JUMP_VELOCITY: -0.045,
+  FLICK_MIN_RISE: 0.05,
+  JUMP_COOLDOWN_MS: 350
 };
 
 export const COLORS = {

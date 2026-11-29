@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { GAME_CONSTANTS, COLORS, ASSET_KEYS } from '../config/GameConfig.js';
+import { GAME_CONSTANTS, COLORS, ASSET_KEYS, OBJECT_SIZES } from '../config/GameConfig.js';
 
 export class PreloadScene extends Phaser.Scene {
   constructor() {
@@ -363,227 +363,184 @@ export class PreloadScene extends Phaser.Scene {
     this.textures.addCanvas(ASSET_KEYS.IMAGES.ROAD_TILE, canvas);
   }
 
-  generateBarrierTexture() {
+  /** Canvas at 2x the object's world size, so it stays crisp up close. */
+  createObjectCanvas(size) {
     const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 256;
+    canvas.width = Math.round(size.width * 2);
+    canvas.height = Math.round(size.height * 2);
     const ctx = canvas.getContext('2d');
-
-    // Construction Barrier with bold black ink outlines (3px)
     ctx.lineWidth = 3;
     ctx.strokeStyle = '#0D1117';
+    return { canvas, ctx, w: canvas.width, h: canvas.height };
+  }
 
-    // Feet / stands
+  generateBarrierTexture() {
+    // JUMP obstacle: low, wide, red/white stripes, resting on the ground
+    const { canvas, ctx, w, h } = this.createObjectCanvas(OBJECT_SIZES.BARRIER);
+
+    // Feet
     ctx.fillStyle = '#7B8FA8';
-    ctx.beginPath();
-    ctx.moveTo(35, 240);
-    ctx.lineTo(65, 240);
-    ctx.lineTo(55, 130);
-    ctx.lineTo(45, 130);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+    for (const x of [28, w - 58]) {
+      ctx.fillRect(x, h - 34, 30, 32);
+      ctx.strokeRect(x, h - 34, 30, 32);
+    }
 
+    // Striped board
+    const boardY = 14;
+    const boardH = h - 40;
+    ctx.save();
     ctx.beginPath();
-    ctx.moveTo(190, 240);
-    ctx.lineTo(220, 240);
-    ctx.lineTo(210, 130);
-    ctx.lineTo(200, 130);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Main horizontal boards (striped red and white/metallic)
-    const drawStripedBoard = (y) => {
-      ctx.save();
+    ctx.rect(4, boardY, w - 8, boardH);
+    ctx.clip();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(4, boardY, w - 8, boardH);
+    ctx.fillStyle = '#E63946';
+    for (let x = -20; x < w + boardH; x += 70) {
       ctx.beginPath();
-      ctx.rect(20, y, 216, 42);
-      ctx.clip();
+      ctx.moveTo(x, boardY);
+      ctx.lineTo(x + 36, boardY);
+      ctx.lineTo(x + 36 - boardH * 0.6, boardY + boardH);
+      ctx.lineTo(x - boardH * 0.6, boardY + boardH);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+    ctx.lineWidth = 5;
+    ctx.strokeRect(4, boardY, w - 8, boardH);
 
-      ctx.fillStyle = '#7B8FA8';
-      ctx.fillRect(20, y, 216, 42);
-
-      ctx.fillStyle = '#E63946';
-      for (let x = -20; x < 260; x += 40) {
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(x + 22, y);
-        ctx.lineTo(x - 6, y + 42);
-        ctx.lineTo(x - 28, y + 42);
-        ctx.closePath();
-        ctx.fill();
-      }
-      ctx.restore();
-
-      ctx.strokeRect(20, y, 216, 42);
-    };
-
-    drawStripedBoard(110);
-    drawStripedBoard(165);
-
-    // Warning light on top
-    ctx.fillStyle = '#F4A261';
-    ctx.beginPath();
-    ctx.arc(128, 92, 14, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    // Warning lights
+    ctx.lineWidth = 3;
+    ctx.fillStyle = '#E63946';
+    for (const x of [30, w - 30]) {
+      ctx.beginPath();
+      ctx.arc(x, 13, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
 
     this.textures.addCanvas(ASSET_KEYS.IMAGES.OBS_JUMP, canvas);
   }
 
   generateFoodStandTexture() {
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 256;
-    const ctx = canvas.getContext('2d');
+    // DUCK obstacle: solid from the top down to the clearance line, open below
+    const { canvas, ctx, w, h } = this.createObjectCanvas(OBJECT_SIZES.STAND);
+    const openY = h - Math.round(OBJECT_SIZES.STAND.clearance * 2);
 
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = '#0D1117';
-
-    // Tall vertical metal poles on left and right, leaving center clear underneath
+    // Thin posts on the very edges of the lane
     ctx.fillStyle = '#7B8FA8';
-    ctx.fillRect(40, 60, 16, 196);
-    ctx.strokeRect(40, 60, 16, 196);
-
-    ctx.fillRect(456, 60, 16, 196);
-    ctx.strokeRect(456, 60, 16, 196);
-
-    // Cross braces near upper corners
-    ctx.beginPath();
-    ctx.moveTo(56, 100);
-    ctx.lineTo(120, 60);
-    ctx.moveTo(456, 100);
-    ctx.lineTo(392, 60);
-    ctx.stroke();
-
-    // High Awning (Orange & Red stripes)
-    const awningY = 20;
-    const awningH = 75;
-    const stripeW = 42;
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(20, awningY, 472, awningH);
-    ctx.clip();
-
-    for (let i = 0; i < 14; i++) {
-      ctx.fillStyle = (i % 2 === 0) ? '#F4A261' : '#E63946';
-      ctx.fillRect(20 + i * stripeW, awningY, stripeW, awningH);
-    }
-    ctx.restore();
-    ctx.strokeRect(20, awningY, 472, awningH);
-
-    // Scalloped awning lower edge
-    for (let i = 0; i < 11; i++) {
-      ctx.fillStyle = (i % 2 === 0) ? '#F4A261' : '#E63946';
-      ctx.beginPath();
-      ctx.arc(42 + i * 43, awningY + awningH, 16, 0, Math.PI);
-      ctx.fill();
-      ctx.stroke();
+    for (const x of [2, w - 14]) {
+      ctx.fillRect(x, 40, 12, h - 42);
+      ctx.strokeRect(x, 40, 12, h - 42);
     }
 
-    // Stall Sign
-    ctx.fillStyle = '#3A4660';
-    ctx.fillRect(170, 32, 172, 32);
-    ctx.strokeRect(170, 32, 172, 32);
-
-    ctx.fillStyle = '#F4A261';
-    ctx.font = 'bold 16px sans-serif';
+    // Luminous sign on top
+    ctx.shadowColor = '#2EC4B6';
+    ctx.shadowBlur = 16;
+    ctx.fillStyle = '#2EC4B6';
+    ctx.fillRect(50, 6, w - 100, 48);
+    ctx.shadowBlur = 0;
+    ctx.strokeRect(50, 6, w - 100, 48);
+    ctx.fillStyle = '#0D1117';
+    ctx.font = '900 28px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('NOODLE BAR', 256, 54);
+    ctx.textBaseline = 'middle';
+    ctx.fillText('NOODLE BAR', w / 2, 31);
+
+    // Awning: orange / red stripes
+    const awningY = 58;
+    const awningH = openY - awningY - 46;
+    const stripeW = (w - 4) / 8;
+    for (let i = 0; i < 8; i++) {
+      ctx.fillStyle = i % 2 === 0 ? '#F4A261' : '#E63946';
+      ctx.fillRect(2 + i * stripeW, awningY, stripeW, awningH);
+    }
+    ctx.strokeRect(2, awningY, w - 4, awningH);
+
+    // Hanging band with arrows pointing at the free space below
+    const bandY = awningY + awningH;
+    ctx.fillStyle = '#0D1117';
+    ctx.fillRect(2, bandY, w - 4, openY - bandY);
+    ctx.fillStyle = '#F4A261';
+    ctx.font = '900 22px sans-serif';
+    ctx.fillText('AGÁCHATE', w / 2, bandY + 23);
+    for (const cx of [60, w - 60]) {
+      ctx.beginPath();
+      ctx.moveTo(cx - 26, bandY + 10);
+      ctx.lineTo(cx + 26, bandY + 10);
+      ctx.lineTo(cx, bandY + 38);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Bright lower edge: marks exactly where the clearance begins
+    ctx.fillStyle = '#F4A261';
+    ctx.fillRect(2, openY - 6, w - 4, 6);
 
     this.textures.addCanvas(ASSET_KEYS.IMAGES.OBS_DUCK, canvas);
   }
 
   generateShortcutTexture() {
-    const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 256;
-    const ctx = canvas.getContext('2d');
+    // Vertical neon frame spanning exactly one lane, see-through inside
+    const { canvas, ctx, w, h } = this.createObjectCanvas(OBJECT_SIZES.SHORTCUT);
 
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = '#0D1117';
+    ctx.fillStyle = 'rgba(46, 196, 182, 0.16)';
+    ctx.fillRect(18, 18, w - 36, h - 18);
 
-    // Alley entrance arch
-    ctx.fillStyle = '#3A4660';
-    ctx.beginPath();
-    ctx.rect(28, 40, 200, 200);
-    ctx.fill();
-    ctx.stroke();
-
-    // Deep dark interior
-    ctx.fillStyle = '#0D1117';
-    ctx.fillRect(48, 60, 160, 180);
-
-    // Glowing Neon Arrow Sign (Cyan #2EC4B6)
-    ctx.fillStyle = '#2EC4B6';
     ctx.shadowColor = '#2EC4B6';
-    ctx.shadowBlur = 18;
-
+    ctx.shadowBlur = 22;
+    ctx.strokeStyle = '#2EC4B6';
+    ctx.lineWidth = 16;
     ctx.beginPath();
-    // Arrow pointing down/forward into the alley
-    ctx.moveTo(128, 190);
-    ctx.lineTo(80, 130);
-    ctx.lineTo(108, 130);
-    ctx.lineTo(108, 70);
-    ctx.lineTo(148, 70);
-    ctx.lineTo(148, 130);
-    ctx.lineTo(176, 130);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.shadowBlur = 0;
+    ctx.moveTo(18, h);
+    ctx.lineTo(18, 18);
+    ctx.lineTo(w - 18, 18);
+    ctx.lineTo(w - 18, h);
     ctx.stroke();
+    ctx.shadowBlur = 0;
 
-    // Text banner
+    // Upward chevrons
+    ctx.lineWidth = 14;
+    for (const y of [150, 205, 260]) {
+      ctx.beginPath();
+      ctx.moveTo(w / 2 - 50, y);
+      ctx.lineTo(w / 2, y - 40);
+      ctx.lineTo(w / 2 + 50, y);
+      ctx.stroke();
+    }
+
     ctx.fillStyle = '#2EC4B6';
-    ctx.font = 'bold 14px sans-serif';
+    ctx.font = '900 38px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('>> ATAJO <<', 128, 226);
+    ctx.fillText('ATAJO', w / 2, 76);
 
     this.textures.addCanvas(ASSET_KEYS.IMAGES.SHORTCUT, canvas);
   }
 
   generateHealingItemTexture() {
-    const canvas = document.createElement('canvas');
-    canvas.width = 128;
-    canvas.height = 128;
-    const ctx = canvas.getContext('2d');
+    // Bright green sphere with a medical cross
+    const { canvas, ctx, w, h } = this.createObjectCanvas(OBJECT_SIZES.ITEM);
+    const cx = w / 2;
+    const cy = h / 2;
 
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = '#0D1117';
-
-    // Outer glow
     ctx.shadowColor = '#52B788';
-    ctx.shadowBlur = 16;
-
-    // Energy Drink Can Body (#52B788)
+    ctx.shadowBlur = 20;
     ctx.fillStyle = '#52B788';
     ctx.beginPath();
-    ctx.roundRect(36, 20, 56, 88, 12);
+    ctx.arc(cx, cy, 42, 0, Math.PI * 2);
     ctx.fill();
-
     ctx.shadowBlur = 0;
     ctx.stroke();
 
-    // Metallic can rim and bottom (#7B8FA8)
-    ctx.fillStyle = '#7B8FA8';
-    ctx.fillRect(42, 16, 44, 8);
-    ctx.strokeRect(42, 16, 44, 8);
-
-    ctx.fillRect(42, 102, 44, 8);
-    ctx.strokeRect(42, 102, 44, 8);
-
-    // Medical Cross Emblem (#0D1117 base, white/light cross)
-    ctx.fillStyle = '#0D1117';
+    // Highlight
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
     ctx.beginPath();
-    ctx.arc(64, 64, 20, 0, Math.PI * 2);
+    ctx.arc(cx - 16, cy - 18, 11, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = '#52B788';
-    // Cross horizontal & vertical
-    ctx.fillRect(52, 60, 24, 8);
-    ctx.fillRect(60, 52, 8, 24);
+    // Cross
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(cx - 24, cy - 8, 48, 16);
+    ctx.fillRect(cx - 8, cy - 24, 16, 48);
 
     this.textures.addCanvas(ASSET_KEYS.IMAGES.ITEM_HEAL, canvas);
   }

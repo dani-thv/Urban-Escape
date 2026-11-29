@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { HandTracker } from './HandTracker.js';
+import { handTracker } from './HandTracker.js';
 
 export class InputManager {
   constructor(scene) {
@@ -11,15 +11,18 @@ export class InputManager {
       S: Phaser.Input.Keyboard.KeyCodes.S,
       D: Phaser.Input.Keyboard.KeyCodes.D,
       SPACE: Phaser.Input.Keyboard.KeyCodes.SPACE,
-      C: Phaser.Input.Keyboard.KeyCodes.C // Camera gesture toggle shortcut
+      C: Phaser.Input.Keyboard.KeyCodes.C // Camera on / recalibrate (Shift+C turns it off)
     });
 
     this.pad = null;
     this.axisLockX = false;
     this.axisLockY = false;
 
-    // Optional Hand Tracker instance
-    this.handTracker = new HandTracker();
+    // Shared Hand Tracker instance (camera may already be running from the menu)
+    this.handTracker = handTracker;
+    if (this.handTracker.isRunning) {
+      this.handTracker.resetCalibration();
+    }
 
     if (scene.input.gamepad) {
       scene.input.gamepad.once('connected', (pad) => {
@@ -28,8 +31,14 @@ export class InputManager {
     }
   }
 
-  async toggleWebcamGesture() {
-    return await this.handTracker.toggle();
+  handleCameraKey(turnOff) {
+    if (!this.handTracker.isRunning) {
+      this.handTracker.startCamera();
+    } else if (turnOff) {
+      this.handTracker.stopCamera();
+    } else {
+      this.handTracker.resetCalibration();
+    }
   }
 
   isWebcamActive() {
@@ -37,12 +46,15 @@ export class InputManager {
   }
 
   getActions() {
+    const cameraKey = Phaser.Input.Keyboard.JustDown(this.keys.C);
     const actions = {
       moveLeft: Phaser.Input.Keyboard.JustDown(this.cursors.left) || Phaser.Input.Keyboard.JustDown(this.keys.A),
       moveRight: Phaser.Input.Keyboard.JustDown(this.cursors.right) || Phaser.Input.Keyboard.JustDown(this.keys.D),
       jump: Phaser.Input.Keyboard.JustDown(this.cursors.up) || Phaser.Input.Keyboard.JustDown(this.keys.W) || Phaser.Input.Keyboard.JustDown(this.keys.SPACE),
       duck: this.cursors.down.isDown || this.keys.S.isDown,
-      toggleCamera: Phaser.Input.Keyboard.JustDown(this.keys.C)
+      targetLane: null, // Absolute lane requested by the hand
+      cameraKey,
+      cameraOff: cameraKey && this.keys.C.shiftKey
     };
 
     // Gamepad handling
@@ -81,18 +93,11 @@ export class InputManager {
     // MediaPipe Hand Gestures
     if (this.handTracker.isRunning) {
       const handActions = this.handTracker.update();
-      if (handActions.moveLeft) actions.moveLeft = true;
-      if (handActions.moveRight) actions.moveRight = true;
+      actions.targetLane = handActions.targetLane;
       if (handActions.jump) actions.jump = true;
       if (handActions.duck) actions.duck = true;
     }
 
     return actions;
-  }
-
-  destroy() {
-    if (this.handTracker) {
-      this.handTracker.stopCamera();
-    }
   }
 }

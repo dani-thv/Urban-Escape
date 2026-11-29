@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { GAME_CONSTANTS, COLORS, ASSET_KEYS } from '../config/GameConfig.js';
 import { AudioManager } from '../systems/AudioManager.js';
-import { HandTracker } from '../input/HandTracker.js';
+import { handTracker } from '../input/HandTracker.js';
 
 export class MenuScene extends Phaser.Scene {
   constructor() {
@@ -67,12 +67,13 @@ export class MenuScene extends Phaser.Scene {
     });
 
     // 4. Camera Toggle Button (MediaPipe)
-    this.cameraActive = false;
-    this.handTracker = new HandTracker();
+    this.handTracker = handTracker;
 
     this.cameraBtn = this.createComicButton(WIDTH / 2, 420, 'CONTROL POR CÁMARA: DESACTIVADO [C]', COLORS.CONCRETE_GRAY, async () => {
       await this.toggleCamera();
     });
+
+    this.refreshCameraButton(); // The camera may still be on from a previous run
 
     // 5. Instruction Panels (Comic card layout)
     this.createControlsInfo(WIDTH / 2, 570);
@@ -140,19 +141,25 @@ export class MenuScene extends Phaser.Scene {
   }
 
   async toggleCamera() {
-    this.cameraActive = !this.cameraActive;
-    if (this.cameraActive) {
+    if (this.handTracker.isRunning) {
+      this.handTracker.stopCamera();
+    } else {
       const ok = await this.handTracker.startCamera();
       if (!ok) {
-        this.cameraActive = false;
         alert('No se pudo acceder a la cámara o el modelo de MediaPipe aún no está listo.');
       }
-    } else {
-      this.handTracker.stopCamera();
     }
 
-    const stateText = this.cameraActive ? 'ACTIVADO' : 'DESACTIVADO';
-    const color = this.cameraActive ? COLORS.ENERGY_GREEN : COLORS.CONCRETE_GRAY;
+    // The player may have left the menu while the camera was starting
+    if (this.scene.isActive()) {
+      this.refreshCameraButton();
+    }
+  }
+
+  refreshCameraButton() {
+    const active = this.handTracker.isRunning;
+    const stateText = active ? 'ACTIVADO' : 'DESACTIVADO';
+    const color = active ? COLORS.ENERGY_GREEN : COLORS.CONCRETE_GRAY;
 
     this.cameraBtn.btnLabel.setText(`CONTROL POR CÁMARA: ${stateText} [C]`);
     this.cameraBtn.btnBg.clear();
@@ -165,15 +172,16 @@ export class MenuScene extends Phaser.Scene {
   createControlsInfo(x, y) {
     const card = this.add.graphics();
     card.fillStyle(COLORS.CONCRETE_GRAY, 0.45);
-    card.fillRoundedRect(x - 420, y - 60, 840, 120, 8);
+    card.fillRoundedRect(x - 420, y - 75, 840, 145, 8);
     card.lineStyle(2, COLORS.METALLIC_GRAY, 0.8);
-    card.strokeRoundedRect(x - 420, y - 60, 840, 120, 8);
+    card.strokeRoundedRect(x - 420, y - 75, 840, 145, 8);
 
     const helpText = [
       '🕹️  CONTROLES:',
       '• Moverse: Teclas A / D  o  Flechas Izq / Der  o  Joystick Gamepad  o  Mano Izq / Der',
       '• Saltar: Tecla W / ESPACIO / Flecha Arriba  o  Botón A  o  Mano Arriba',
       '• Agacharse: Tecla S / Flecha Abajo  o  Botón B  o  Mano Abajo',
+      '• Cámara en partida: [C] activa o recalibra  |  [Shift + C] apaga',
       '⚡ Atajos Neón Cian dan impulso de velocidad y alejan al monstruo  |  ❤️ Bebidas Verdes restauran salud (+25)'
     ].join('\n');
 
@@ -188,10 +196,6 @@ export class MenuScene extends Phaser.Scene {
 
   startGame() {
     this.audio.playShortcut();
-    // Stop tracker in menu if running so GameScene can take over if desired
-    if (this.handTracker) {
-      this.handTracker.stopCamera();
-    }
-    this.scene.start('GameScene', { cameraActive: this.cameraActive });
+    this.scene.start('GameScene');
   }
 }
