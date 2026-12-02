@@ -1,11 +1,14 @@
 import Phaser from 'phaser';
-import { GAME_CONSTANTS } from './config/GameConfig.js';
+import { GAME_CONSTANTS, updateView } from './config/GameConfig.js';
 import { BootScene } from './scenes/BootScene.js';
 import { PreloadScene } from './scenes/PreloadScene.js';
 import { MenuScene } from './scenes/MenuScene.js';
 import { GameScene } from './scenes/GameScene.js';
 import { HUDScene } from './scenes/HUDScene.js';
 import { GameOverScene } from './scenes/GameOverScene.js';
+import { PauseScene } from './scenes/PauseScene.js';
+import { SettingsScene } from './scenes/SettingsScene.js';
+import { ControlsScene } from './scenes/ControlsScene.js';
 
 const config = {
   type: Phaser.AUTO,
@@ -14,13 +17,26 @@ const config = {
   height: GAME_CONSTANTS.HEIGHT,
   backgroundColor: '#0D1117',
   pixelArt: false,
+  render: {
+    antialias: true,
+    powerPreference: 'high-performance',
+    batchSize: 4096
+  },
+  fps: {
+    target: 60,
+    smoothStep: true
+  },
   input: {
     keyboard: true,
     gamepad: true
   },
   scale: {
-    mode: Phaser.Scale.FIT,
-    autoCenter: Phaser.Scale.CENTER_BOTH
+    // Fill the whole browser window: the base 1280x720 area is always visible
+    // and the extra space is added on the longer side (no stretching, no bars)
+    mode: Phaser.Scale.EXPAND,
+    autoCenter: Phaser.Scale.CENTER_BOTH,
+    width: GAME_CONSTANTS.WIDTH,
+    height: GAME_CONSTANTS.HEIGHT
   },
   scene: [
     BootScene,
@@ -28,10 +44,19 @@ const config = {
     MenuScene,
     GameScene,
     HUDScene,
-    GameOverScene
+    GameOverScene,
+    PauseScene,
+    SettingsScene,
+    ControlsScene
   ]
 };
 
 window.addEventListener('DOMContentLoaded', () => {
-  new Phaser.Game(config);
+  const game = new Phaser.Game(config);
+
+  // Keep the shared viewport in sync with the canvas size. Registered before any
+  // scene's own resize listener, so scenes always read an up-to-date VIEW.
+  game.scale.on(Phaser.Scale.Events.RESIZE, (gameSize) => {
+    updateView(gameSize.width, gameSize.height);
+  });
 });

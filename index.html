@@ -12,26 +12,28 @@
         margin: 0;
         padding: 0;
         background-color: #0D1117;
-        display: flex;
-        justify-content: center;
-        align-items: center;
         height: 100vh;
+        height: 100dvh;
         width: 100vw;
         overflow: hidden;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
         user-select: none;
       }
+      /* The game canvas fills this container (Phaser Scale.EXPAND) */
       #game-container {
-        position: relative;
+        position: fixed;
+        inset: 0;
         width: 100%;
         height: 100%;
-        display: flex;
-        justify-content: center;
-        align-items: center;
+        background-color: #0D1117;
+      }
+      #game-container canvas {
+        display: block;
+        outline: none;
       }
       #webcam-container {
-        position: absolute;
-        top: 12px;
+        position: fixed;
+        bottom: 12px; /* Bottom-right: keeps the HUD bar and pause / FPS info visible */
         right: 12px;
         width: 140px;
         height: 105px;

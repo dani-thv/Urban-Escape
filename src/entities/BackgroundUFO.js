@@ -1,38 +1,45 @@
 import Phaser from 'phaser';
-import { GAME_CONSTANTS, COLORS } from '../config/GameConfig.js';
-
-const GROUND_OF_BEAM = 340; // Screen Y of the distant rooftops / horizon
+import { COLORS, VIEW, GAME_CONSTANTS } from '../config/GameConfig.js';
 
 /**
  * Comic flying saucer in the night sky. Flies a curved path, hovers for a
  * moment (sometimes projecting an abduction beam) and leaves with a light trail.
+ * A single instance is reused: launch() restarts the flight.
  */
 export class BackgroundUFO {
   constructor(scene) {
     this.graphics = scene.add.graphics().setDepth(1.5);
-    this.finished = false;
-    this.time = 0;
+    this.finished = true;
+    this.trail = [];
+  }
 
+  launch() {
+    const s = VIEW.height / GAME_CONSTANTS.HEIGHT; // Vertical layout factor
     const fromLeft = Math.random() < 0.5;
     this.direction = fromLeft ? 1 : -1;
-    this.size = Phaser.Math.FloatBetween(0.55, 1.1); // Smaller = farther away
-    this.hasBeam = this.size < 0.85 && Math.random() < 0.7;
+    this.size = Phaser.Math.FloatBetween(0.55, 1.1) * VIEW.zoom; // Smaller = farther away
+    this.hasBeam = this.size < 0.85 * VIEW.zoom && Math.random() < 0.7;
     this.beamColor = Math.random() < 0.5 ? COLORS.NEON_CYAN : COLORS.ENERGY_GREEN;
 
-    this.start = { x: fromLeft ? -80 : GAME_CONSTANTS.WIDTH + 80, y: Phaser.Math.Between(95, 200) };
-    this.hover = { x: Phaser.Math.Between(340, 940), y: Phaser.Math.Between(165, 210) };
-    this.exit = { x: fromLeft ? GAME_CONSTANTS.WIDTH + 250 : -250, y: Phaser.Math.Between(60, 130) };
+    this.start = { x: fromLeft ? -80 : VIEW.width + 80, y: Phaser.Math.Between(95, 200) * s };
+    this.hover = { x: VIEW.width * Phaser.Math.FloatBetween(0.27, 0.73), y: Phaser.Math.Between(165, 210) * s };
+    this.exit = { x: fromLeft ? VIEW.width + 250 : -250, y: Phaser.Math.Between(60, 130) * s };
 
     this.x = this.start.x;
     this.y = this.start.y;
+    this.time = 0;
+    this.finished = false;
 
     this.enterDuration = 3.2;
     this.hoverDuration = this.hasBeam ? 3.0 : Phaser.Math.FloatBetween(0.6, 1.6);
     this.exitDuration = 1.1;
-    this.trail = [];
+    this.trail.length = 0;
+    this.graphics.setVisible(true);
   }
 
   update(deltaSeconds) {
+    if (this.finished) return;
+
     this.time += deltaSeconds;
     const hoverStart = this.enterDuration;
     const exitStart = hoverStart + this.hoverDuration;
@@ -59,7 +66,12 @@ export class BackgroundUFO {
       this.y = Phaser.Math.Linear(this.hover.y, this.exit.y, e);
       this.trail.push({ x: this.x, y: this.y });
       if (this.trail.length > 10) this.trail.shift();
-      if (t >= 1) this.finished = true;
+      if (t >= 1) {
+        this.finished = true;
+        this.graphics.clear();
+        this.graphics.setVisible(false);
+        return;
+      }
     }
 
     this.draw(beam);
@@ -77,14 +89,14 @@ export class BackgroundUFO {
       g.lineBetween(this.trail[i - 1].x, this.trail[i - 1].y, this.trail[i].x, this.trail[i].y);
     }
 
-    // Abduction cone
+    // Abduction cone down to the distant rooftops (horizon)
     if (beam > 0) {
       g.fillStyle(this.beamColor, 0.18 * beam);
       g.beginPath();
       g.moveTo(x - 14 * s, y + 8 * s);
       g.lineTo(x + 14 * s, y + 8 * s);
-      g.lineTo(x + 70 * s, GROUND_OF_BEAM);
-      g.lineTo(x - 70 * s, GROUND_OF_BEAM);
+      g.lineTo(x + 70 * s, VIEW.horizonY);
+      g.lineTo(x - 70 * s, VIEW.horizonY);
       g.closePath();
       g.fillPath();
     }

@@ -1,22 +1,26 @@
 import Phaser from 'phaser';
 import { handTracker } from './HandTracker.js';
+import { settings, ACTIONS } from '../config/Settings.js';
+
+const { JustDown } = Phaser.Input.Keyboard;
 
 export class InputManager {
   constructor(scene) {
     this.scene = scene;
-    this.cursors = scene.input.keyboard.createCursorKeys();
-    this.keys = scene.input.keyboard.addKeys({
-      W: Phaser.Input.Keyboard.KeyCodes.W,
-      A: Phaser.Input.Keyboard.KeyCodes.A,
-      S: Phaser.Input.Keyboard.KeyCodes.S,
-      D: Phaser.Input.Keyboard.KeyCodes.D,
-      SPACE: Phaser.Input.Keyboard.KeyCodes.SPACE,
-      C: Phaser.Input.Keyboard.KeyCodes.C // Camera on / recalibrate (Shift+C turns it off)
+    this.keys = {};
+    this.shiftKey = scene.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SHIFT, false);
+    this.buildKeys();
+
+    // Rebuild if the bindings change (e.g. edited from the pause menu)
+    this.unsubscribe = settings.onChange((key) => {
+      if (key === 'keyBindings') this.buildKeys();
     });
+    scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.destroy());
 
     this.pad = null;
     this.axisLockX = false;
     this.axisLockY = false;
+    this.pauseLock = false;
 
     // Shared Hand Tracker instance (camera may already be running from the menu)
     this.handTracker = handTracker;
@@ -29,6 +33,32 @@ export class InputManager {
         this.pad = pad;
       });
     }
+  }
+
+  /** Creates one Phaser Key per bound key name, grouped by action. */
+  buildKeys() {
+    const keyboard = this.scene.input.keyboard;
+    for (const action of ACTIONS) {
+      this.keys[action] = settings.getBindings(action)
+        .filter(name => name && Phaser.Input.Keyboard.KeyCodes[name] !== undefined)
+        .map(name => keyboard.addKey(Phaser.Input.Keyboard.KeyCodes[name], true, false));
+    }
+  }
+
+  justDown(action) {
+    // Evaluate every key so each one's JustDown flag is consumed this frame
+    let hit = false;
+    for (const key of this.keys[action]) {
+      if (JustDown(key)) hit = true;
+    }
+    return hit;
+  }
+
+  isDown(action) {
+    for (const key of this.keys[action]) {
+      if (key.isDown) return true;
+    }
+    return false;
   }
 
   handleCameraKey(turnOff) {
@@ -45,16 +75,26 @@ export class InputManager {
     return this.handTracker.isRunning;
   }
 
+  /** Clears pending one-shot presses (used after resuming from pause). */
+  flush() {
+    for (const action of ACTIONS) {
+      for (const key of this.keys[action]) {
+        key.reset();
+      }
+    }
+  }
+
   getActions() {
-    const cameraKey = Phaser.Input.Keyboard.JustDown(this.keys.C);
+    const cameraKey = this.justDown('camera');
     const actions = {
-      moveLeft: Phaser.Input.Keyboard.JustDown(this.cursors.left) || Phaser.Input.Keyboard.JustDown(this.keys.A),
-      moveRight: Phaser.Input.Keyboard.JustDown(this.cursors.right) || Phaser.Input.Keyboard.JustDown(this.keys.D),
-      jump: Phaser.Input.Keyboard.JustDown(this.cursors.up) || Phaser.Input.Keyboard.JustDown(this.keys.W) || Phaser.Input.Keyboard.JustDown(this.keys.SPACE),
-      duck: this.cursors.down.isDown || this.keys.S.isDown,
+      moveLeft: this.justDown('left'),
+      moveRight: this.justDown('right'),
+      jump: this.justDown('jump'),
+      duck: this.isDown('duck'),
+      pause: this.justDown('pause'),
       targetLane: null, // Absolute lane requested by the hand
       cameraKey,
-      cameraOff: cameraKey && this.keys.C.shiftKey
+      cameraOff: cameraKey && this.shiftKey.isDown
     };
 
     // Gamepad handling
@@ -88,6 +128,11 @@ export class InputManager {
       if (activePad.B || activePad.down || axisY > 0.5) {
         actions.duck = true;
       }
+
+      // Pause (Start button = index 9)
+      const start = activePad.buttons[9] && activePad.buttons[9].pressed;
+      if (start && !this.pauseLock) actions.pause = true;
+      this.pauseLock = !!start;
     }
 
     // MediaPipe Hand Gestures
@@ -99,5 +144,9 @@ export class InputManager {
     }
 
     return actions;
+  }
+
+  destroy() {
+    this.unsubscribe();
   }
 }

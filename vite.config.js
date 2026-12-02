@@ -7,5 +7,9 @@ export default defineConfig({
   },
   build: {
     target: 'esnext'
+  },
+  worker: {
+    // The hand-tracking worker is an ES module (it loads MediaPipe's ESM WASM loader)
+    format: 'es'
   }
 });

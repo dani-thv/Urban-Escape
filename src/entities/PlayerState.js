@@ -106,7 +106,9 @@ export class PlayerState {
     }
 
     // 6. Total Camera Y displacement (Jumping moves camera UP, ducking drops camera DOWN)
-    this.cameraY = this.jumpHeight + duckOffset + this.bobOffsetY;
+    // In PerspectiveEngine screen-space, worldY grows downward (ground = +BASE_WORLD_Y),
+    // so raising the camera requires a NEGATIVE cameraY and lowering it a POSITIVE one.
+    this.cameraY = -this.jumpHeight - duckOffset + this.bobOffsetY;
 
     // 7. Invulnerability timer
     if (this.invulnerableTimer > 0) {

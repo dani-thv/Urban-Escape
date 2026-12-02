@@ -1,0 +1,158 @@
+/**
+ * Urban Escape - Persistent player settings and key bindings (localStorage).
+ */
+const STORAGE_KEY = 'urbanEscape.settings';
+
+export const ACTIONS = ['left', 'right', 'jump', 'duck', 'pause', 'camera'];
+
+export const ACTION_LABELS = {
+  left: 'Mover izquierda',
+  right: 'Mover derecha',
+  jump: 'Saltar',
+  duck: 'Agacharse',
+  pause: 'Pausa',
+  camera: 'Cámara de mano'
+};
+
+export const BINDING_SLOTS = 3;
+
+/** Three slots per action. Values are Phaser KeyCodes names (e.g. 'A', 'LEFT', 'SPACE'). */
+const DEFAULT_BINDINGS = {
+  left: ['A', 'LEFT', null],
+  right: ['D', 'RIGHT', null],
+  jump: ['W', 'UP', 'SPACE'],
+  duck: ['S', 'DOWN', null],
+  pause: ['ESC', 'P', null],
+  camera: ['C', null, null]
+};
+
+/** Per-quality visual budgets used by the effects systems. */
+export const QUALITY_PRESETS = {
+  high:   { ashes: 45, speedLines: 28, ufos: true,  windows: true,  aliens: true,  shortcutParticles: 14 },
+  medium: { ashes: 25, speedLines: 16, ufos: true,  windows: true,  aliens: false, shortcutParticles: 8 },
+  low:    { ashes: 0,  speedLines: 8,  ufos: false, windows: false, aliens: false, shortcutParticles: 0 }
+};
+
+export const QUALITY_LABELS = { high: 'ALTA', medium: 'MEDIA', low: 'BAJA' };
+
+const DEFAULTS = {
+  masterVolume: 0.8,
+  musicVolume: 0.7,
+  sfxVolume: 0.8,
+  quality: 'high',
+  screenShake: true,
+  flashes: true,
+  showFps: false,
+  handRateHz: 30,
+  handSensitivity: 0.14, // Vertical offset (normalized) that triggers duck / jump
+  keyBindings: DEFAULT_BINDINGS
+};
+
+const clone = (obj) => JSON.parse(JSON.stringify(obj));
+
+class SettingsStore {
+  constructor() {
+    this.listeners = new Set();
+    this.load();
+  }
+
+  load() {
+    this.data = clone(DEFAULTS);
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const saved = JSON.parse(raw);
+        Object.assign(this.data, saved);
+        // Merge bindings so new actions keep their defaults
+        this.data.keyBindings = { ...clone(DEFAULT_BINDINGS), ...(saved.keyBindings || {}) };
+      }
+    } catch (e) {
+      console.warn('[Settings] Could not read saved settings:', e);
+    }
+    if (!QUALITY_PRESETS[this.data.quality]) this.data.quality = 'high';
+  }
+
+  save() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
+    } catch (e) {
+      console.warn('[Settings] Could not save settings:', e);
+    }
+  }
+
+  get(key) {
+    return this.data[key];
+  }
+
+  set(key, value) {
+    this.data[key] = value;
+    this.save();
+    this.listeners.forEach(fn => fn(key, value));
+  }
+
+  /** Subscribe to changes; returns an unsubscribe function. */
+  onChange(fn) {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  get quality() {
+    return QUALITY_PRESETS[this.data.quality];
+  }
+
+  getBindings(action) {
+    const list = this.data.keyBindings[action] || [];
+    return Array.from({ length: BINDING_SLOTS }, (_, i) => list[i] ?? null);
+  }
+
+  /**
+   * Assigns a key to an action slot. If another action already uses it,
+   * that slot receives the key previously held here (swap).
+   * @returns {string|null} Label of the action that lost / swapped the key, if any.
+   */
+  bindKey(action, slot, keyName) {
+    const bindings = {};
+    for (const a of ACTIONS) bindings[a] = this.getBindings(a);
+    const previous = bindings[action][slot];
+    let conflict = null;
+
+    for (const other of ACTIONS) {
+      bindings[other].forEach((k, i) => {
+        if (k === keyName && !(other === action && i === slot)) {
+          bindings[other][i] = previous;
+          conflict = other;
+        }
+      });
+    }
+
+    bindings[action][slot] = keyName;
+    this.set('keyBindings', bindings);
+    return conflict;
+  }
+
+  resetBindings() {
+    this.set('keyBindings', clone(DEFAULT_BINDINGS));
+  }
+
+  /** Restores audio / graphics / camera defaults. Key bindings are kept (they have their own reset). */
+  resetAll() {
+    const bindings = this.data.keyBindings;
+    this.data = clone(DEFAULTS);
+    this.data.keyBindings = bindings;
+    this.save();
+    Object.keys(this.data).forEach(k => this.listeners.forEach(fn => fn(k, this.data[k])));
+  }
+}
+
+export const settings = new SettingsStore();
+
+/** Human-readable key name for UI. */
+export function keyLabel(keyName) {
+  if (!keyName) return '—';
+  const map = {
+    LEFT: '←', RIGHT: '→', UP: '↑', DOWN: '↓',
+    SPACE: 'ESPACIO', ESC: 'ESC', ENTER: 'ENTER', SHIFT: 'SHIFT',
+    CTRL: 'CTRL', ALT: 'ALT', TAB: 'TAB', BACKSPACE: 'BORRAR'
+  };
+  return map[keyName] || keyName.replace(/_/g, ' ');
+}

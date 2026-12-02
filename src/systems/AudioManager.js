@@ -1,9 +1,61 @@
+import Phaser from 'phaser';
 import { ASSET_KEYS, GAME_CONSTANTS } from '../config/GameConfig.js';
+import { settings } from '../config/Settings.js';
+
+/**
+ * One AudioContext for the whole game. Browsers limit how many contexts can
+ * exist, and creating one per scene leaked a context on every menu visit.
+ * Routing: sources -> musicBus / sfxBus -> master -> destination.
+ */
+const shared = {
+  ctx: null,
+  master: null,
+  musicBus: null,
+  sfxBus: null,
+  noiseBuffer: null
+};
+
+function applyVolumes() {
+  if (!shared.ctx) return;
+  const t = shared.ctx.currentTime;
+  shared.master.gain.setTargetAtTime(settings.get('masterVolume'), t, 0.02);
+  shared.musicBus.gain.setTargetAtTime(settings.get('musicVolume'), t, 0.02);
+  shared.sfxBus.gain.setTargetAtTime(settings.get('sfxVolume'), t, 0.02);
+}
+
+function getSharedAudio() {
+  if (shared.ctx) return shared;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return shared;
+    const ctx = new AudioCtx();
+    shared.ctx = ctx;
+    shared.master = ctx.createGain();
+    shared.musicBus = ctx.createGain();
+    shared.sfxBus = ctx.createGain();
+    shared.musicBus.connect(shared.master);
+    shared.sfxBus.connect(shared.master);
+    shared.master.connect(ctx.destination);
+
+    // White noise used by the hit sound, generated once
+    const size = Math.floor(ctx.sampleRate * 0.25);
+    shared.noiseBuffer = ctx.createBuffer(1, size, ctx.sampleRate);
+    const data = shared.noiseBuffer.getChannelData(0);
+    for (let i = 0; i < size; i++) data[i] = Math.random() * 2 - 1;
+
+    applyVolumes();
+    settings.onChange((key) => {
+      if (key === 'masterVolume' || key === 'musicVolume' || key === 'sfxVolume') applyVolumes();
+    });
+  } catch (e) {
+    console.warn('[AudioManager] Web Audio API not supported:', e);
+  }
+  return shared;
+}
 
 export class AudioManager {
   constructor(scene) {
     this.scene = scene;
-    this.audioContext = null;
     this.hasPhaserAudio = false;
 
     // Footsteps interval tracking
@@ -19,25 +71,29 @@ export class AudioManager {
     this.initAudio();
   }
 
+  get audioContext() {
+    return shared.ctx;
+  }
+
   initAudio() {
     // Check if real sound assets are available in Phaser cache
-    const testKey = ASSET_KEYS.AUDIO.HIT;
-    this.hasPhaserAudio = this.scene.cache.audio.has(testKey);
+    this.hasPhaserAudio = this.scene.cache.audio.has(ASSET_KEYS.AUDIO.HIT);
+    getSharedAudio();
+  }
 
-    // Initialize Web Audio context as fallback/synthesizer
-    try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (AudioCtx) {
-        this.audioContext = new AudioCtx();
-      }
-    } catch (e) {
-      console.warn('[AudioManager] Web Audio API not supported:', e);
-    }
+  /** Phaser sounds go through Phaser's own mixer, so scale them by hand. */
+  sfxVolume(base) {
+    return base * settings.get('masterVolume') * settings.get('sfxVolume');
+  }
+
+  musicVolume(base) {
+    return base * settings.get('masterVolume') * settings.get('musicVolume');
   }
 
   ensureAudioContext() {
-    if (this.audioContext && this.audioContext.state === 'suspended') {
-      this.audioContext.resume().catch(() => {});
+    const ctx = shared.ctx;
+    if (ctx && ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
     }
   }
 
@@ -48,7 +104,7 @@ export class AudioManager {
       if (!this.growlSound) {
         this.growlSound = this.scene.sound.add(ASSET_KEYS.AUDIO.GROWL, {
           loop: true,
-          volume: 0.1
+          volume: this.musicVolume(0.1)
         });
         this.growlSound.play();
       }
@@ -66,41 +122,53 @@ export class AudioManager {
     this.stopSynthesizedGrowl();
   }
 
+  /** Silences the growl without tearing it down (used by the pause menu). */
+  setAmbientPaused(paused) {
+    if (this.growlSound) {
+      if (paused) this.growlSound.pause();
+      else this.growlSound.resume();
+    }
+    if (this.growlGain && shared.ctx) {
+      this.growlGain.gain.setTargetAtTime(paused ? 0 : 0.02, shared.ctx.currentTime, 0.05);
+    }
+  }
+
   startSynthesizedGrowl() {
-    if (!this.audioContext || this.isSynthesizingGrowl) return;
+    const ctx = shared.ctx;
+    if (!ctx || this.isSynthesizingGrowl) return;
 
     try {
       this.isSynthesizingGrowl = true;
-      const t = this.audioContext.currentTime;
+      const t = ctx.currentTime;
 
       // Sub-bass oscillator
-      this.growlOsc = this.audioContext.createOscillator();
+      this.growlOsc = ctx.createOscillator();
       this.growlOsc.type = 'sawtooth';
       this.growlOsc.frequency.setValueAtTime(55, t); // Low rumble A1
 
       // Frequency modulator for guttural menacing pulsation
-      this.growlMod = this.audioContext.createOscillator();
+      this.growlMod = ctx.createOscillator();
       this.growlMod.type = 'sine';
       this.growlMod.frequency.setValueAtTime(4.5, t); // 4.5 Hz throbbing
 
-      const modGain = this.audioContext.createGain();
+      const modGain = ctx.createGain();
       modGain.gain.setValueAtTime(18, t);
 
       this.growlMod.connect(modGain);
       modGain.connect(this.growlOsc.frequency);
 
       // Low pass filter to make it dark and muffled in distance
-      this.growlFilter = this.audioContext.createBiquadFilter();
+      this.growlFilter = ctx.createBiquadFilter();
       this.growlFilter.type = 'lowpass';
       this.growlFilter.frequency.setValueAtTime(140, t);
 
       // Volume gain node
-      this.growlGain = this.audioContext.createGain();
+      this.growlGain = ctx.createGain();
       this.growlGain.gain.setValueAtTime(0.01, t);
 
       this.growlOsc.connect(this.growlFilter);
       this.growlFilter.connect(this.growlGain);
-      this.growlGain.connect(this.audioContext.destination);
+      this.growlGain.connect(shared.musicBus);
 
       this.growlOsc.start();
       this.growlMod.start();
@@ -122,28 +190,32 @@ export class AudioManager {
         this.growlMod.disconnect();
         this.growlMod = null;
       }
+      if (this.growlGain) {
+        this.growlGain.disconnect();
+        this.growlGain = null;
+      }
+      this.growlFilter = null;
     } catch (e) {
       // Ignored
     }
   }
 
   update(deltaSeconds, playerSpeed, monsterDistance) {
-    this.ensureAudioContext();
+    const ctx = shared.ctx;
 
     // 1. Reactive Monster Volume & Pitch based on proximity (monsterDistance: 100 max -> 0 caught)
     const dangerRatio = Phaser.Math.Clamp(1 - (monsterDistance / GAME_CONSTANTS.MAX_MONSTER_DISTANCE), 0, 1);
 
     if (this.growlSound) {
-      // Scale volume from 0.05 to 0.95
-      this.growlSound.setVolume(Phaser.Math.Linear(0.05, 0.95, dangerRatio));
+      this.growlSound.setVolume(this.musicVolume(Phaser.Math.Linear(0.05, 0.95, dangerRatio)));
       this.growlSound.setRate(Phaser.Math.Linear(0.85, 1.35, dangerRatio));
-    } else if (this.growlGain && this.audioContext) {
+    } else if (this.growlGain && ctx) {
       const targetGain = Phaser.Math.Linear(0.02, 0.40, Math.pow(dangerRatio, 1.5));
-      this.growlGain.gain.setTargetAtTime(targetGain, this.audioContext.currentTime, 0.1);
+      this.growlGain.gain.setTargetAtTime(targetGain, ctx.currentTime, 0.1);
 
       if (this.growlFilter) {
         const filterFreq = Phaser.Math.Linear(120, 480, dangerRatio);
-        this.growlFilter.frequency.setTargetAtTime(filterFreq, this.audioContext.currentTime, 0.1);
+        this.growlFilter.frequency.setTargetAtTime(filterFreq, ctx.currentTime, 0.1);
       }
     }
 
@@ -161,17 +233,18 @@ export class AudioManager {
   playStep(speedRatio = 1.0) {
     if (this.hasPhaserAudio && this.scene.cache.audio.has(ASSET_KEYS.AUDIO.STEPS)) {
       this.scene.sound.play(ASSET_KEYS.AUDIO.STEPS, {
-        volume: 0.28,
+        volume: this.sfxVolume(0.28),
         rate: Phaser.Math.Clamp(speedRatio, 0.8, 1.8)
       });
       return;
     }
 
-    if (!this.audioContext) return;
+    const ctx = shared.ctx;
+    if (!ctx || ctx.state !== 'running') return;
     try {
-      const t = this.audioContext.currentTime;
-      const osc = this.audioContext.createOscillator();
-      const gain = this.audioContext.createGain();
+      const t = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
 
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(110 * speedRatio, t);
@@ -181,7 +254,7 @@ export class AudioManager {
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
 
       osc.connect(gain);
-      gain.connect(this.audioContext.destination);
+      gain.connect(shared.sfxBus);
 
       osc.start(t);
       osc.stop(t + 0.09);
@@ -194,36 +267,29 @@ export class AudioManager {
     this.ensureAudioContext();
 
     if (this.hasPhaserAudio && this.scene.cache.audio.has(ASSET_KEYS.AUDIO.HIT)) {
-      this.scene.sound.play(ASSET_KEYS.AUDIO.HIT, { volume: 0.8 });
+      this.scene.sound.play(ASSET_KEYS.AUDIO.HIT, { volume: this.sfxVolume(0.8) });
       return;
     }
 
-    if (!this.audioContext) return;
+    const ctx = shared.ctx;
+    if (!ctx || !shared.noiseBuffer) return;
     try {
-      const t = this.audioContext.currentTime;
-      // White noise punch + square drop
-      const bufferSize = this.audioContext.sampleRate * 0.25;
-      const buffer = this.audioContext.createBuffer(1, bufferSize, this.audioContext.sampleRate);
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < bufferSize; i++) {
-        data[i] = Math.random() * 2 - 1;
-      }
+      const t = ctx.currentTime;
+      const noise = ctx.createBufferSource();
+      noise.buffer = shared.noiseBuffer;
 
-      const noise = this.audioContext.createBufferSource();
-      noise.buffer = buffer;
-
-      const filter = this.audioContext.createBiquadFilter();
+      const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
       filter.frequency.setValueAtTime(600, t);
       filter.frequency.exponentialRampToValueAtTime(80, t + 0.22);
 
-      const gain = this.audioContext.createGain();
+      const gain = ctx.createGain();
       gain.gain.setValueAtTime(0.45, t);
       gain.gain.exponentialRampToValueAtTime(0.01, t + 0.24);
 
       noise.connect(filter);
       filter.connect(gain);
-      gain.connect(this.audioContext.destination);
+      gain.connect(shared.sfxBus);
 
       noise.start(t);
     } catch (e) {
@@ -235,18 +301,19 @@ export class AudioManager {
     this.ensureAudioContext();
 
     if (this.hasPhaserAudio && this.scene.cache.audio.has(ASSET_KEYS.AUDIO.HEAL)) {
-      this.scene.sound.play(ASSET_KEYS.AUDIO.HEAL, { volume: 0.7 });
+      this.scene.sound.play(ASSET_KEYS.AUDIO.HEAL, { volume: this.sfxVolume(0.7) });
       return;
     }
 
-    if (!this.audioContext) return;
+    const ctx = shared.ctx;
+    if (!ctx) return;
     try {
-      const t = this.audioContext.currentTime;
+      const t = ctx.currentTime;
       // Upward arpeggio notes (F#4, A#4, C#5, F#5)
       const freqs = [370, 466, 554, 740];
       freqs.forEach((freq, idx) => {
-        const osc = this.audioContext.createOscillator();
-        const gain = this.audioContext.createGain();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
 
         osc.type = 'sine';
         osc.frequency.setValueAtTime(freq, t + idx * 0.05);
@@ -255,7 +322,7 @@ export class AudioManager {
         gain.gain.exponentialRampToValueAtTime(0.001, t + idx * 0.05 + 0.22);
 
         osc.connect(gain);
-        gain.connect(this.audioContext.destination);
+        gain.connect(shared.sfxBus);
 
         osc.start(t + idx * 0.05);
         osc.stop(t + idx * 0.05 + 0.23);
@@ -269,16 +336,17 @@ export class AudioManager {
     this.ensureAudioContext();
 
     if (this.hasPhaserAudio && this.scene.cache.audio.has(ASSET_KEYS.AUDIO.SHORTCUT)) {
-      this.scene.sound.play(ASSET_KEYS.AUDIO.SHORTCUT, { volume: 0.75 });
+      this.scene.sound.play(ASSET_KEYS.AUDIO.SHORTCUT, { volume: this.sfxVolume(0.75) });
       return;
     }
 
-    if (!this.audioContext) return;
+    const ctx = shared.ctx;
+    if (!ctx) return;
     try {
-      const t = this.audioContext.currentTime;
+      const t = ctx.currentTime;
       // High-tech sci-fi sweep
-      const osc = this.audioContext.createOscillator();
-      const gain = this.audioContext.createGain();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
 
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(300, t);
@@ -288,7 +356,7 @@ export class AudioManager {
       gain.gain.exponentialRampToValueAtTime(0.01, t + 0.4);
 
       osc.connect(gain);
-      gain.connect(this.audioContext.destination);
+      gain.connect(shared.sfxBus);
 
       osc.start(t);
       osc.stop(t + 0.42);
@@ -297,20 +365,43 @@ export class AudioManager {
     }
   }
 
+  /** Short soft tick for menu navigation. */
+  playUiMove() {
+    this.ensureAudioContext();
+    const ctx = shared.ctx;
+    if (!ctx) return;
+    try {
+      const t = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(660, t);
+      gain.gain.setValueAtTime(0.05, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+      osc.connect(gain);
+      gain.connect(shared.sfxBus);
+      osc.start(t);
+      osc.stop(t + 0.06);
+    } catch (e) {
+      // Ignored
+    }
+  }
+
   playClawCatch() {
     this.ensureAudioContext();
 
     if (this.hasPhaserAudio && this.scene.cache.audio.has(ASSET_KEYS.AUDIO.CLAW_CATCH)) {
-      this.scene.sound.play(ASSET_KEYS.AUDIO.CLAW_CATCH, { volume: 1.0 });
+      this.scene.sound.play(ASSET_KEYS.AUDIO.CLAW_CATCH, { volume: this.sfxVolume(1.0) });
       return;
     }
 
-    if (!this.audioContext) return;
+    const ctx = shared.ctx;
+    if (!ctx) return;
     try {
-      const t = this.audioContext.currentTime;
+      const t = ctx.currentTime;
       // Low sinister boom + screech
-      const boom = this.audioContext.createOscillator();
-      const boomGain = this.audioContext.createGain();
+      const boom = ctx.createOscillator();
+      const boomGain = ctx.createGain();
 
       boom.type = 'triangle';
       boom.frequency.setValueAtTime(160, t);
@@ -320,14 +411,14 @@ export class AudioManager {
       boomGain.gain.exponentialRampToValueAtTime(0.001, t + 0.65);
 
       boom.connect(boomGain);
-      boomGain.connect(this.audioContext.destination);
+      boomGain.connect(shared.sfxBus);
 
       boom.start(t);
       boom.stop(t + 0.7);
 
       // Harsh dissonance
-      const scream = this.audioContext.createOscillator();
-      const screamGain = this.audioContext.createGain();
+      const scream = ctx.createOscillator();
+      const screamGain = ctx.createGain();
       scream.type = 'sawtooth';
       scream.frequency.setValueAtTime(450, t);
       scream.frequency.linearRampToValueAtTime(200, t + 0.5);
@@ -336,7 +427,7 @@ export class AudioManager {
       screamGain.gain.exponentialRampToValueAtTime(0.01, t + 0.5);
 
       scream.connect(screamGain);
-      screamGain.connect(this.audioContext.destination);
+      screamGain.connect(shared.sfxBus);
 
       scream.start(t);
       scream.stop(t + 0.55);
@@ -345,11 +436,8 @@ export class AudioManager {
     }
   }
 
+  /** Stops this scene's sounds. The shared AudioContext stays alive for the next scene. */
   destroy() {
     this.stopAmbient();
-    if (this.audioContext) {
-      this.audioContext.close().catch(() => {});
-      this.audioContext = null;
-    }
   }
 }

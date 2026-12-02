@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { GAME_CONSTANTS, COLORS, ASSET_KEYS } from '../config/GameConfig.js';
+import { GAME_CONSTANTS, COLORS, ASSET_KEYS, VIEW } from '../config/GameConfig.js';
+import { settings } from '../config/Settings.js';
 import { PerspectiveEngine } from '../systems/PerspectiveEngine.js';
 import { ChaseSystem } from '../systems/ChaseSystem.js';
 import { SpawnerSystem } from '../systems/SpawnerSystem.js';
@@ -7,6 +8,14 @@ import { AudioManager } from '../systems/AudioManager.js';
 import { PlayerState } from '../entities/PlayerState.js';
 import { InputManager } from '../input/InputManager.js';
 import { BackgroundEffects } from '../systems/BackgroundEffects.js';
+import { bindResize } from '../ui/UiKit.js';
+
+const ROAD_HALF_WIDTH = 1.75; // In lanes
+const CURB_WIDTH = 0.22;
+const DIVIDERS = [-0.5, 0.5];
+
+// Scratch projection results for the road (no per-frame allocations)
+const P = Array.from({ length: 8 }, () => ({ x: 0, y: 0, scale: 0, visible: false }));
 
 export class GameScene extends Phaser.Scene {
   constructor() {
@@ -14,22 +23,21 @@ export class GameScene extends Phaser.Scene {
   }
 
   create() {
-    const { WIDTH, HEIGHT } = GAME_CONSTANTS;
-
     // 1. Instantiate Core Systems & Entities
     this.playerState = new PlayerState();
     this.chaseSystem = new ChaseSystem();
     this.spawnerSystem = new SpawnerSystem(this, this.chaseSystem);
     this.inputManager = new InputManager(this);
     this.audioManager = new AudioManager(this);
+    this.isGameOver = false;
 
     // Road animation offset
     this.roadZOffset = 0;
     this.segmentLength = 60; // World Z units per dashed line segment
 
     // 2. Background Layers (Parallax setup)
-    this.bgFar = this.add.image(WIDTH / 2, HEIGHT / 2, ASSET_KEYS.IMAGES.BG_FAR).setDepth(1);
-    this.bgMid = this.add.image(WIDTH / 2, HEIGHT / 2, ASSET_KEYS.IMAGES.BG_MID).setDepth(2);
+    this.bgFar = this.add.image(0, 0, ASSET_KEYS.IMAGES.BG_FAR).setDepth(1);
+    this.bgMid = this.add.image(0, 0, ASSET_KEYS.IMAGES.BG_MID).setDepth(2);
 
     // 3. Pseudo-3D Road Graphics Canvas
     this.roadGraphics = this.add.graphics().setDepth(3);
@@ -37,21 +45,39 @@ export class GameScene extends Phaser.Scene {
     // UFOs, side buildings, ashes and speed lines
     this.backgroundEffects = new BackgroundEffects(this);
 
+    // Fill the window: backgrounds are scaled to cover it, with margin for parallax
+    bindResize(this, (w, h) => {
+      const cover = Math.max(w / GAME_CONSTANTS.WIDTH, h / GAME_CONSTANTS.HEIGHT) * 1.08;
+      this.bgFar.setScale(cover).setY(h / 2);
+      this.bgMid.setScale(cover).setY(h / 2);
+    });
+
     // 4. Start Ambient Audio
     this.audioManager.startAmbient();
 
     // 5. Launch HUD overlay scene in parallel
     this.scene.launch('HUDScene', { chaseSystem: this.chaseSystem });
 
+    // 6. Pause handling: resume event comes from PauseScene
+    this.events.on(Phaser.Scenes.Events.RESUME, this.onResume, this);
+    this.onBlur = () => this.openPause();
+    this.game.events.on(Phaser.Core.Events.BLUR, this.onBlur);
+
     // Handle scene shutdown / cleanup
-    this.events.once('shutdown', this.cleanup, this);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.cleanup, this);
   }
 
   update(time, delta) {
+    if (this.isGameOver) return;
     const deltaSeconds = Math.min(delta / 1000, 0.1); // Clamp spike deltas
 
     // 1. Process Unified Player Actions
     const actions = this.inputManager.getActions();
+
+    if (actions.pause) {
+      this.openPause();
+      return;
+    }
 
     if (actions.cameraKey) {
       this.inputManager.handleCameraKey(actions.cameraOff);
@@ -87,98 +113,107 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  openPause() {
+    if (this.isGameOver || !this.scene.isActive()) return;
+    this.audioManager.setAmbientPaused(true);
+    this.scene.pause('HUDScene');
+    this.scene.pause();
+    this.scene.launch('PauseScene');
+  }
+
+  onResume() {
+    this.audioManager.setAmbientPaused(false);
+    this.inputManager.flush(); // Ignore keys pressed while the pause menu was open
+  }
+
   renderRoadAndParallax(deltaSeconds) {
-    const { WIDTH, HEIGHT, HORIZON_Y, LANE_WIDTH, Z_MIN, Z_MAX } = GAME_CONSTANTS;
+    const { LANE_WIDTH, Z_MIN, Z_MAX, BASE_WORLD_Y } = GAME_CONSTANTS;
     const playerX = this.playerState.playerX;
     const cameraY = this.playerState.cameraY;
+    const zoom = VIEW.zoom;
 
     // Lateral Parallax on background layers
     const normPlayerX = playerX / LANE_WIDTH;
-    this.bgFar.setX((WIDTH / 2) - normPlayerX * 18);
-    this.bgMid.setX((WIDTH / 2) - normPlayerX * 42);
-
-    // Vertical camera offset on horizon line
-    const horizonOffset = cameraY * 0.15;
-    const effectiveHorizonY = HORIZON_Y - horizonOffset;
+    this.bgFar.x = VIEW.cx - normPlayerX * 18 * zoom;
+    this.bgMid.x = VIEW.cx - normPlayerX * 42 * zoom;
 
     // Advance road segment dash offset towards camera
     this.roadZOffset = (this.roadZOffset - this.chaseSystem.playerSpeed * deltaSeconds) % this.segmentLength;
     if (this.roadZOffset < 0) this.roadZOffset += this.segmentLength;
 
-    // Render Road Surface Polygon
-    this.roadGraphics.clear();
+    const g = this.roadGraphics;
+    g.clear();
 
     // Projected road corners at horizon (Z_MAX) and near camera (Z_MIN)
-    const roadHalfWidthLanes = 1.75;
-    const leftNear = PerspectiveEngine.project(-roadHalfWidthLanes, GAME_CONSTANTS.BASE_WORLD_Y, Z_MIN, playerX, cameraY);
-    const rightNear = PerspectiveEngine.project(roadHalfWidthLanes, GAME_CONSTANTS.BASE_WORLD_Y, Z_MIN, playerX, cameraY);
-    const leftFar = PerspectiveEngine.project(-roadHalfWidthLanes, GAME_CONSTANTS.BASE_WORLD_Y, Z_MAX, playerX, cameraY);
-    const rightFar = PerspectiveEngine.project(roadHalfWidthLanes, GAME_CONSTANTS.BASE_WORLD_Y, Z_MAX, playerX, cameraY);
+    const project = PerspectiveEngine.project;
+    const leftNear = project(-ROAD_HALF_WIDTH, BASE_WORLD_Y, Z_MIN, playerX, cameraY, P[0]);
+    const rightNear = project(ROAD_HALF_WIDTH, BASE_WORLD_Y, Z_MIN, playerX, cameraY, P[1]);
+    const leftFar = project(-ROAD_HALF_WIDTH, BASE_WORLD_Y, Z_MAX, playerX, cameraY, P[2]);
+    const rightFar = project(ROAD_HALF_WIDTH, BASE_WORLD_Y, Z_MAX, playerX, cameraY, P[3]);
+    const curbLeftFar = project(-ROAD_HALF_WIDTH - CURB_WIDTH, BASE_WORLD_Y, Z_MAX, playerX, cameraY, P[4]);
+    const curbLeftNear = project(-ROAD_HALF_WIDTH - CURB_WIDTH, BASE_WORLD_Y, Z_MIN, playerX, cameraY, P[5]);
+    const curbRightFar = project(ROAD_HALF_WIDTH + CURB_WIDTH, BASE_WORLD_Y, Z_MAX, playerX, cameraY, P[6]);
+    const curbRightNear = project(ROAD_HALF_WIDTH + CURB_WIDTH, BASE_WORLD_Y, Z_MIN, playerX, cameraY, P[7]);
+    const nearExtra = 100 * zoom;
 
     // Main asphalt surface
-    this.roadGraphics.fillStyle(COLORS.ASPHALT_BLACK, 1);
-    this.roadGraphics.beginPath();
-    this.roadGraphics.moveTo(leftFar.x, leftFar.y);
-    this.roadGraphics.lineTo(rightFar.x, rightFar.y);
-    this.roadGraphics.lineTo(rightNear.x, rightNear.y + 100);
-    this.roadGraphics.lineTo(leftNear.x, leftNear.y + 100);
-    this.roadGraphics.closePath();
-    this.roadGraphics.fill();
+    g.fillStyle(COLORS.ASPHALT_BLACK, 1);
+    g.beginPath();
+    g.moveTo(leftFar.x, leftFar.y);
+    g.lineTo(rightFar.x, rightFar.y);
+    g.lineTo(rightNear.x, rightNear.y + nearExtra);
+    g.lineTo(leftNear.x, leftNear.y + nearExtra);
+    g.closePath();
+    g.fillPath();
 
-    // Road outer curbs / sidewalks (Metallic Gray + Ink outline)
-    const curbWidthLanes = 0.22;
-    const curbLeftFar = PerspectiveEngine.project(-roadHalfWidthLanes - curbWidthLanes, GAME_CONSTANTS.BASE_WORLD_Y, Z_MAX, playerX, cameraY);
-    const curbLeftNear = PerspectiveEngine.project(-roadHalfWidthLanes - curbWidthLanes, GAME_CONSTANTS.BASE_WORLD_Y, Z_MIN, playerX, cameraY);
-    const curbRightFar = PerspectiveEngine.project(roadHalfWidthLanes + curbWidthLanes, GAME_CONSTANTS.BASE_WORLD_Y, Z_MAX, playerX, cameraY);
-    const curbRightNear = PerspectiveEngine.project(roadHalfWidthLanes + curbWidthLanes, GAME_CONSTANTS.BASE_WORLD_Y, Z_MIN, playerX, cameraY);
+    // Road outer curbs / sidewalks
+    g.fillStyle(COLORS.CONCRETE_GRAY, 1);
+    g.beginPath();
+    g.moveTo(curbLeftFar.x, curbLeftFar.y);
+    g.lineTo(leftFar.x, leftFar.y);
+    g.lineTo(leftNear.x, leftNear.y + nearExtra);
+    g.lineTo(curbLeftNear.x, curbLeftNear.y + nearExtra);
+    g.closePath();
+    g.moveTo(rightFar.x, rightFar.y);
+    g.lineTo(curbRightFar.x, curbRightFar.y);
+    g.lineTo(curbRightNear.x, curbRightNear.y + nearExtra);
+    g.lineTo(rightNear.x, rightNear.y + nearExtra);
+    g.closePath();
+    g.fillPath();
 
-    // Left curb
-    this.roadGraphics.fillStyle(COLORS.CONCRETE_GRAY, 1);
-    this.roadGraphics.beginPath();
-    this.roadGraphics.moveTo(curbLeftFar.x, curbLeftFar.y);
-    this.roadGraphics.lineTo(leftFar.x, leftFar.y);
-    this.roadGraphics.lineTo(leftNear.x, leftNear.y + 100);
-    this.roadGraphics.lineTo(curbLeftNear.x, curbLeftNear.y + 100);
-    this.roadGraphics.closePath();
-    this.roadGraphics.fill();
-
-    // Right curb
-    this.roadGraphics.beginPath();
-    this.roadGraphics.moveTo(rightFar.x, rightFar.y);
-    this.roadGraphics.lineTo(curbRightFar.x, curbRightFar.y);
-    this.roadGraphics.lineTo(curbRightNear.x, curbRightNear.y + 100);
-    this.roadGraphics.lineTo(rightNear.x, rightNear.y + 100);
-    this.roadGraphics.closePath();
-    this.roadGraphics.fill();
-
-    // Road border solid lines (White/Metallic Gray)
-    this.roadGraphics.lineStyle(4, COLORS.METALLIC_GRAY, 0.9);
-    this.roadGraphics.lineBetween(leftFar.x, leftFar.y, leftNear.x, leftNear.y + 100);
-    this.roadGraphics.lineBetween(rightFar.x, rightFar.y, rightNear.x, rightNear.y + 100);
+    // Road border solid lines
+    g.lineStyle(4, COLORS.METALLIC_GRAY, 0.9);
+    g.lineBetween(leftFar.x, leftFar.y, leftNear.x, leftNear.y + nearExtra);
+    g.lineBetween(rightFar.x, rightFar.y, rightNear.x, rightNear.y + nearExtra);
 
     // Comic black outer outlines
-    this.roadGraphics.lineStyle(2, COLORS.ASPHALT_BLACK, 1);
-    this.roadGraphics.lineBetween(curbLeftFar.x, curbLeftFar.y, curbLeftNear.x, curbLeftNear.y + 100);
-    this.roadGraphics.lineBetween(curbRightFar.x, curbRightFar.y, curbRightNear.x, curbRightNear.y + 100);
+    g.lineStyle(2, COLORS.ASPHALT_BLACK, 1);
+    g.lineBetween(curbLeftFar.x, curbLeftFar.y, curbLeftNear.x, curbLeftNear.y + nearExtra);
+    g.lineBetween(curbRightFar.x, curbRightFar.y, curbRightNear.x, curbRightNear.y + nearExtra);
 
-    // Lane Dividers (Between Lane -1 and 0, and between 0 and 1)
-    const dividerLanes = [-0.5, 0.5];
+    // Lane dividers: pseudo-3D dashed lines. Both dividers share the same depth
+    // per segment, so they are drawn together and the line style only changes
+    // when the (rounded) stroke width changes.
+    const p1 = P[0];
+    const p2 = P[1];
+    let currentWidth = -1;
+    for (let z = Z_MAX; z >= Z_MIN; z -= this.segmentLength) {
+      const segZ = z + this.roadZOffset;
+      if (segZ > Z_MAX || segZ < Z_MIN) continue;
+      const nextZ = Math.max(Z_MIN, segZ - (this.segmentLength * 0.45));
 
-    dividerLanes.forEach(laneDiv => {
-      // Draw pseudo-3D dashed lines
-      for (let z = Z_MAX; z >= Z_MIN; z -= this.segmentLength) {
-        const segZ = z + this.roadZOffset;
-        if (segZ > Z_MAX || segZ < Z_MIN) continue;
+      for (const laneDiv of DIVIDERS) {
+        project(laneDiv, BASE_WORLD_Y, segZ, playerX, cameraY, p1);
+        project(laneDiv, BASE_WORLD_Y, nextZ, playerX, cameraY, p2);
 
-        const nextZ = Math.max(Z_MIN, segZ - (this.segmentLength * 0.45));
-        const p1 = PerspectiveEngine.project(laneDiv, GAME_CONSTANTS.BASE_WORLD_Y, segZ, playerX, cameraY);
-        const p2 = PerspectiveEngine.project(laneDiv, GAME_CONSTANTS.BASE_WORLD_Y, nextZ, playerX, cameraY);
-
-        const strokeW = Math.max(1, 6 * p2.scale);
-        this.roadGraphics.lineStyle(strokeW, COLORS.METALLIC_GRAY, 0.85);
-        this.roadGraphics.lineBetween(p1.x, p1.y, p2.x, p2.y);
+        const strokeW = Math.max(1, Math.round(6 * p2.scale * 2) / 2);
+        if (strokeW !== currentWidth) {
+          g.lineStyle(strokeW, COLORS.METALLIC_GRAY, 0.85);
+          currentWidth = strokeW;
+        }
+        g.lineBetween(p1.x, p1.y, p2.x, p2.y);
       }
-    });
+    }
   }
 
   processObjectsAndCollisions() {
@@ -198,6 +233,10 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  flash(duration, r, g, b) {
+    if (settings.get('flashes')) this.cameras.main.flash(duration, r, g, b);
+  }
+
   handleCollision(hitResult) {
     switch (hitResult.action) {
       case 'damage': {
@@ -205,27 +244,28 @@ export class GameScene extends Phaser.Scene {
           this.playerState.setInvulnerable(1.2);
           this.chaseSystem.takeDamage(GAME_CONSTANTS.OBSTACLE_DAMAGE);
           this.audioManager.playHit();
-          this.cameras.main.shake(320, 0.022);
-          this.cameras.main.flash(220, 230, 57, 70); // #E63946 Alarm Red flash
+          if (settings.get('screenShake')) this.cameras.main.shake(320, 0.022);
+          this.flash(220, 230, 57, 70); // #E63946 Alarm Red flash
         }
         break;
       }
       case 'shortcut': {
         this.chaseSystem.activateShortcut(2.5);
         this.audioManager.playShortcut();
-        this.cameras.main.flash(250, 46, 196, 182); // #2EC4B6 Neon Cyan flash
+        this.flash(250, 46, 196, 182); // #2EC4B6 Neon Cyan flash
         break;
       }
       case 'heal': {
         this.chaseSystem.heal(GAME_CONSTANTS.HEAL_AMOUNT);
         this.audioManager.playHeal();
-        this.cameras.main.flash(200, 82, 183, 136); // #52B788 Energy Green flash
+        this.flash(200, 82, 183, 136); // #52B788 Energy Green flash
         break;
       }
     }
   }
 
   triggerGameOver() {
+    this.isGameOver = true;
     this.scene.stop('HUDScene');
     this.audioManager.stopAmbient();
 
@@ -237,11 +277,16 @@ export class GameScene extends Phaser.Scene {
   }
 
   cleanup() {
+    this.game.events.off(Phaser.Core.Events.BLUR, this.onBlur);
+    this.events.off(Phaser.Scenes.Events.RESUME, this.onResume, this);
     if (this.audioManager) {
       this.audioManager.destroy();
     }
     if (this.spawnerSystem) {
       this.spawnerSystem.clearAll();
+    }
+    if (this.backgroundEffects) {
+      this.backgroundEffects.destroy();
     }
   }
 }

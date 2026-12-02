@@ -1,6 +1,9 @@
 import Phaser from 'phaser';
-import { GAME_CONSTANTS, COLORS, ASSET_KEYS } from '../config/GameConfig.js';
+import { COLORS, ASSET_KEYS } from '../config/GameConfig.js';
+import { settings } from '../config/Settings.js';
 import { AudioManager } from '../systems/AudioManager.js';
+import { FONT, bindResize, createComicButton, MenuNavigator } from '../ui/UiKit.js';
+import { BEST_DISTANCE_KEY } from './MenuScene.js';
 
 export class GameOverScene extends Phaser.Scene {
   constructor() {
@@ -8,171 +11,118 @@ export class GameOverScene extends Phaser.Scene {
   }
 
   create(data) {
-    const { WIDTH, HEIGHT } = GAME_CONSTANTS;
     const distanceMeters = Math.floor(data.distance || 0);
     const timeSeconds = Math.floor(data.time || 0);
 
+    // Personal best (stored locally)
+    const previousBest = Number(localStorage.getItem(BEST_DISTANCE_KEY) || 0);
+    const isRecord = distanceMeters > previousBest;
+    if (isRecord) {
+      try { localStorage.setItem(BEST_DISTANCE_KEY, String(distanceMeters)); } catch (e) { /* ignore */ }
+    }
+
     this.audio = new AudioManager(this);
 
-    // 1. Dark vignette background
-    this.add.rectangle(WIDTH / 2, HEIGHT / 2, WIDTH, HEIGHT, COLORS.ASPHALT_BLACK);
+    // 1. Dark background
+    this.bg = this.add.rectangle(0, 0, 10, 10, COLORS.ASPHALT_BLACK).setOrigin(0);
 
-    // 2. Play Claw Catch Audio & Camera Shake (Section 7.2)
+    // 2. Claw catch audio & camera shake
     this.audio.playClawCatch();
-    this.cameras.main.shake(450, 0.025);
+    if (settings.get('screenShake')) this.cameras.main.shake(450, 0.025);
 
-    // 3. Claws Animation (Section 7.2: cuadros 0, 1, 2, 3 a 12 FPS sin bucle)
-    // Left claws
-    this.clawsLeft = this.add.sprite(WIDTH / 2 - 240, HEIGHT / 2, ASSET_KEYS.SHEETS.CLAWS, 0);
-    this.clawsLeft.setScale(1.6);
-    this.clawsLeft.setDepth(50);
-
-    // Right claws
-    this.clawsRight = this.add.sprite(WIDTH / 2 + 240, HEIGHT / 2, ASSET_KEYS.SHEETS.CLAWS, 0);
-    this.clawsRight.setScale(1.6);
-    this.clawsRight.setFlipX(true);
-    this.clawsRight.setDepth(50);
-
+    // 3. Claws Animation (frames 0-3 at 12 FPS, no loop)
+    this.clawsLeft = this.add.sprite(0, 0, ASSET_KEYS.SHEETS.CLAWS, 0).setDepth(50);
+    this.clawsRight = this.add.sprite(0, 0, ASSET_KEYS.SHEETS.CLAWS, 0).setFlipX(true).setDepth(50);
     this.clawsLeft.play('claws_grab');
     this.clawsRight.play('claws_grab');
 
     // 4. Red flash overlay
-    const redFlash = this.add.rectangle(WIDTH / 2, HEIGHT / 2, WIDTH, HEIGHT, COLORS.ALARM_RED, 0.5);
-    this.tweens.add({
-      targets: redFlash,
-      alpha: 0,
-      duration: 500
-    });
+    this.redFlash = this.add.rectangle(0, 0, 10, 10, COLORS.ALARM_RED, settings.get('flashes') ? 0.5 : 0).setOrigin(0);
+    this.tweens.add({ targets: this.redFlash, alpha: 0, duration: 500 });
 
-    // 5. Container for final results UI (Fades in after claw grab sequence)
-    this.resultsContainer = this.add.container(WIDTH / 2, HEIGHT / 2);
-    this.resultsContainer.setAlpha(0);
-    this.resultsContainer.setDepth(100);
-
-    this.createResultsUI(distanceMeters, timeSeconds);
+    // 5. Results card (fades in after the claw grab)
+    this.resultsContainer = this.add.container(0, 0).setAlpha(0).setDepth(100);
+    this.createResultsUI(distanceMeters, timeSeconds, isRecord ? distanceMeters : previousBest, isRecord);
 
     this.time.delayedCall(450, () => {
-      this.tweens.add({
-        targets: this.resultsContainer,
-        alpha: 1,
-        y: HEIGHT / 2,
-        duration: 400,
-        ease: 'Cubic.easeOut'
-      });
+      this.tweens.add({ targets: this.resultsContainer, alpha: 1, duration: 400, ease: 'Cubic.easeOut' });
     });
 
-    // 6. Keyboard & Gamepad shortcuts
-    this.input.keyboard.on('keydown-SPACE', () => this.restartGame());
-    this.input.keyboard.on('keydown-ENTER', () => this.restartGame());
-    this.input.keyboard.on('keydown-R', () => this.restartGame());
-    this.input.keyboard.on('keydown-ESC', () => this.gotoMenu());
+    // 6. Keyboard / gamepad / mouse navigation (R restarts directly)
+    this.nav = new MenuNavigator(this, [this.restartBtn, this.menuBtn], {
+      onBack: () => this.gotoMenu(),
+      onMove: () => this.audio.playUiMove()
+    });
+    this.input.keyboard.on('keydown-R', () => { if (this.nav.enabled) this.restartGame(); });
 
-    if (this.input.gamepad) {
-      this.input.gamepad.once('down', (pad, button) => {
-        if (button.index === 0) { // Button A
-          this.restartGame();
-        } else if (button.index === 1) { // Button B
-          this.gotoMenu();
-        }
-      });
-    }
+    // Short input lock so a jump key held at the moment of death does not skip this screen
+    this.nav.enabled = false;
+    this.time.delayedCall(600, () => { this.nav.enabled = true; });
+
+    bindResize(this, (w, h) => this.layout(w, h));
   }
 
-  createResultsUI(distance, time) {
-    // Backdrop Card
+  layout(w, h) {
+    const cx = w / 2;
+    const cy = h / 2;
+    const s = Phaser.Math.Clamp(h / 720, 0.8, 1.5);
+
+    this.bg.setSize(w, h);
+    this.redFlash.setSize(w, h);
+    this.clawsLeft.setPosition(cx - 240 * s - Math.max(0, (w - 1280) * 0.15), cy).setScale(1.6 * s);
+    this.clawsRight.setPosition(cx + 240 * s + Math.max(0, (w - 1280) * 0.15), cy).setScale(1.6 * s);
+    this.resultsContainer.setPosition(cx, cy).setScale(s);
+  }
+
+  createResultsUI(distance, time, best, isRecord) {
     const card = this.add.graphics();
     card.fillStyle(COLORS.ASPHALT_BLACK, 0.92);
-    card.fillRoundedRect(-280, -220, 560, 440, 12);
+    card.fillRoundedRect(-280, -230, 560, 470, 12);
     card.lineStyle(3, COLORS.ALARM_RED, 1);
-    card.strokeRoundedRect(-280, -220, 560, 440, 12);
+    card.strokeRoundedRect(-280, -230, 560, 470, 12);
 
-    // Title
-    const title = this.add.text(0, -160, '¡TE HAN ATRAPADO!', {
-      fontFamily: 'system-ui, -apple-system, sans-serif',
-      fontSize: '44px',
-      fontStyle: '900',
-      color: COLORS.STR.ALARM_RED,
-      stroke: COLORS.STR.ASPHALT_BLACK,
-      strokeThickness: 8
+    const title = this.add.text(0, -170, '¡TE HAN ATRAPADO!', {
+      fontFamily: FONT, fontSize: '44px', fontStyle: '900', color: COLORS.STR.ALARM_RED,
+      stroke: COLORS.STR.ASPHALT_BLACK, strokeThickness: 8
     }).setOrigin(0.5);
 
-    const sub = this.add.text(0, -110, 'Las sombras de la noche te alcanzaron...', {
-      fontFamily: 'system-ui, -apple-system, sans-serif',
-      fontSize: '16px',
-      color: COLORS.STR.METALLIC_GRAY
+    const sub = this.add.text(0, -120, 'Las sombras de la noche te alcanzaron...', {
+      fontFamily: FONT, fontSize: '16px', color: COLORS.STR.METALLIC_GRAY
     }).setOrigin(0.5);
 
-    // Score Board
-    const distLabel = this.add.text(0, -50, 'DISTANCIA RECORRIDA', {
-      fontFamily: 'system-ui, -apple-system, sans-serif',
-      fontSize: '14px',
-      fontStyle: '700',
-      color: COLORS.STR.METALLIC_GRAY
+    const distLabel = this.add.text(0, -70, 'DISTANCIA RECORRIDA', {
+      fontFamily: FONT, fontSize: '14px', fontStyle: '700', color: COLORS.STR.METALLIC_GRAY
     }).setOrigin(0.5);
 
-    const distVal = this.add.text(0, -15, `${distance} METROS`, {
-      fontFamily: 'system-ui, -apple-system, sans-serif',
-      fontSize: '38px',
-      fontStyle: '900',
-      color: COLORS.STR.WARM_ORANGE
+    const distVal = this.add.text(0, -35, `${distance} METROS`, {
+      fontFamily: FONT, fontSize: '38px', fontStyle: '900', color: COLORS.STR.WARM_ORANGE
     }).setOrigin(0.5);
 
-    const timeVal = this.add.text(0, 35, `Tiempo sobrevivido: ${time}s`, {
-      fontFamily: 'system-ui, -apple-system, sans-serif',
-      fontSize: '16px',
-      color: COLORS.STR.METALLIC_GRAY
+    const timeVal = this.add.text(0, 10, `Tiempo sobrevivido: ${time}s`, {
+      fontFamily: FONT, fontSize: '16px', color: COLORS.STR.METALLIC_GRAY
     }).setOrigin(0.5);
 
-    // Restart Button
-    const restartBtn = this.createButton(0, 95, 'REINTENTAR ESCAPE [ESPACIO]', COLORS.NEON_CYAN, () => {
-      this.restartGame();
-    });
-
-    // Menu Button
-    const menuBtn = this.createButton(0, 160, 'MENÚ PRINCIPAL [ESC]', COLORS.CONCRETE_GRAY, () => {
-      this.gotoMenu();
-    });
-
-    this.resultsContainer.add([card, title, sub, distLabel, distVal, timeVal, restartBtn, menuBtn]);
-  }
-
-  createButton(x, y, text, color, callback) {
-    const container = this.add.container(x, y);
-
-    const bg = this.add.graphics();
-    bg.fillStyle(color, 1);
-    bg.fillRoundedRect(-180, -22, 360, 44, 6);
-    bg.lineStyle(2, COLORS.ASPHALT_BLACK, 1);
-    bg.strokeRoundedRect(-180, -22, 360, 44, 6);
-
-    const label = this.add.text(0, 0, text, {
-      fontFamily: 'system-ui, -apple-system, sans-serif',
-      fontSize: '16px',
-      fontStyle: '800',
-      color: COLORS.STR.ASPHALT_BLACK
+    const bestVal = this.add.text(0, 40, isRecord ? '🏆 ¡NUEVO RÉCORD!' : `Récord: ${best} m`, {
+      fontFamily: FONT, fontSize: '18px', fontStyle: '900',
+      color: isRecord ? COLORS.STR.ENERGY_GREEN : COLORS.STR.METALLIC_GRAY
     }).setOrigin(0.5);
 
-    container.add([bg, label]);
-    container.setSize(360, 44);
-    container.setInteractive({ useHandCursor: true });
+    this.restartBtn = createComicButton(this, 0, 105, 'REINTENTAR ESCAPE [R]', COLORS.NEON_CYAN, () => this.restartGame(), { width: 360, height: 48, fontSize: 16 });
+    this.menuBtn = createComicButton(this, 0, 170, 'MENÚ PRINCIPAL [ESC]', COLORS.METALLIC_GRAY, () => this.gotoMenu(), { width: 360, height: 48, fontSize: 16 });
 
-    container.on('pointerover', () => {
-      this.tweens.add({ targets: container, scaleX: 1.05, scaleY: 1.05, duration: 100 });
-    });
-    container.on('pointerout', () => {
-      this.tweens.add({ targets: container, scaleX: 1.0, scaleY: 1.0, duration: 100 });
-    });
-    container.on('pointerdown', callback);
-
-    return container;
+    this.resultsContainer.add([card, title, sub, distLabel, distVal, timeVal, bestVal, this.restartBtn, this.menuBtn]);
   }
 
   restartGame() {
+    if (this.leaving) return;
+    this.leaving = true;
     this.audio.playShortcut();
     this.scene.start('GameScene');
   }
 
   gotoMenu() {
+    if (this.leaving) return;
+    this.leaving = true;
     this.audio.playShortcut();
     this.scene.start('MenuScene');
   }

@@ -1,5 +1,13 @@
 import Phaser from 'phaser';
-import { GAME_CONSTANTS, COLORS, ASSET_KEYS, OBJECT_SIZES } from '../config/GameConfig.js';
+import { COLORS, ASSET_KEYS, OBJECT_SIZES } from '../config/GameConfig.js';
+
+/**
+ * Keys of the asset files that exist in public/assets. Add a key here when you
+ * drop its file into the folder (see public/assets/README.md); everything not
+ * listed is generated procedurally, without requesting a missing file.
+ * Example: [ASSET_KEYS.IMAGES.BG_FAR, ASSET_KEYS.AUDIO.HIT]
+ */
+const AVAILABLE_ASSETS = [];
 
 export class PreloadScene extends Phaser.Scene {
   constructor() {
@@ -30,7 +38,8 @@ export class PreloadScene extends Phaser.Scene {
   }
 
   createLoadingUI() {
-    const { WIDTH, HEIGHT } = GAME_CONSTANTS;
+    const WIDTH = this.scale.width;
+    const HEIGHT = this.scale.height;
 
     const bg = this.add.rectangle(WIDTH / 2, HEIGHT / 2, WIDTH, HEIGHT, COLORS.ASPHALT_BLACK);
 
@@ -63,33 +72,52 @@ export class PreloadScene extends Phaser.Scene {
   }
 
   loadAssetsFromDisk() {
+    // Only request files that actually exist in public/assets (see AVAILABLE_ASSETS):
+    // every missing file costs a 404 round-trip and delays the start.
+    const has = (key) => AVAILABLE_ASSETS.includes(key);
+    const IMG = ASSET_KEYS.IMAGES;
+    const SND = ASSET_KEYS.AUDIO;
+
     // Images
-    this.load.image(ASSET_KEYS.IMAGES.BG_FAR, 'assets/images/bg_ciudad_lejana.png');
-    this.load.image(ASSET_KEYS.IMAGES.BG_MID, 'assets/images/bg_edificios_medios.png');
-    this.load.image(ASSET_KEYS.IMAGES.ROAD_TILE, 'assets/images/tile_asfalto.png');
-    this.load.image(ASSET_KEYS.IMAGES.OBS_JUMP, 'assets/images/obs_barrera_saltar.png');
-    this.load.image(ASSET_KEYS.IMAGES.OBS_DUCK, 'assets/images/obs_puesto_agacharse.png');
-    this.load.image(ASSET_KEYS.IMAGES.SHORTCUT, 'assets/images/atajo_neon.png');
-    this.load.image(ASSET_KEYS.IMAGES.ITEM_HEAL, 'assets/images/item_vida.png');
+    const images = {
+      [IMG.BG_FAR]: 'assets/images/bg_ciudad_lejana.png',
+      [IMG.BG_MID]: 'assets/images/bg_edificios_medios.png',
+      [IMG.ROAD_TILE]: 'assets/images/tile_asfalto.png',
+      [IMG.OBS_JUMP]: 'assets/images/obs_barrera_saltar.png',
+      [IMG.OBS_DUCK]: 'assets/images/obs_puesto_agacharse.png',
+      [IMG.SHORTCUT]: 'assets/images/atajo_neon.png',
+      [IMG.ITEM_HEAL]: 'assets/images/item_vida.png'
+    };
+    for (const [key, path] of Object.entries(images)) {
+      if (has(key)) this.load.image(key, path);
+    }
 
     // Sprite Sheets (4 frames for claws, 3 frames for HUD icons)
-    this.load.spritesheet(ASSET_KEYS.SHEETS.CLAWS, 'assets/images/monstruo_garras_sheet.png', {
-      frameWidth: 320,
-      frameHeight: 720
-    });
-
-    this.load.spritesheet(ASSET_KEYS.SHEETS.HUD_ICONS, 'assets/images/hud_iconos_sheet.png', {
-      frameWidth: 64,
-      frameHeight: 64
-    });
+    if (has(ASSET_KEYS.SHEETS.CLAWS)) {
+      this.load.spritesheet(ASSET_KEYS.SHEETS.CLAWS, 'assets/images/monstruo_garras_sheet.png', {
+        frameWidth: 320,
+        frameHeight: 720
+      });
+    }
+    if (has(ASSET_KEYS.SHEETS.HUD_ICONS)) {
+      this.load.spritesheet(ASSET_KEYS.SHEETS.HUD_ICONS, 'assets/images/hud_iconos_sheet.png', {
+        frameWidth: 64,
+        frameHeight: 64
+      });
+    }
 
     // Audio Files
-    this.load.audio(ASSET_KEYS.AUDIO.STEPS, 'assets/audio/pasos.ogg');
-    this.load.audio(ASSET_KEYS.AUDIO.GROWL, 'assets/audio/grunido_loop.ogg');
-    this.load.audio(ASSET_KEYS.AUDIO.HIT, 'assets/audio/golpe.ogg');
-    this.load.audio(ASSET_KEYS.AUDIO.HEAL, 'assets/audio/curar.ogg');
-    this.load.audio(ASSET_KEYS.AUDIO.SHORTCUT, 'assets/audio/atajo.ogg');
-    this.load.audio(ASSET_KEYS.AUDIO.CLAW_CATCH, 'assets/audio/captura_garras.ogg');
+    const audio = {
+      [SND.STEPS]: 'assets/audio/pasos.ogg',
+      [SND.GROWL]: 'assets/audio/grunido_loop.ogg',
+      [SND.HIT]: 'assets/audio/golpe.ogg',
+      [SND.HEAL]: 'assets/audio/curar.ogg',
+      [SND.SHORTCUT]: 'assets/audio/atajo.ogg',
+      [SND.CLAW_CATCH]: 'assets/audio/captura_garras.ogg'
+    };
+    for (const [key, path] of Object.entries(audio)) {
+      if (has(key)) this.load.audio(key, path);
+    }
   }
 
   create() {

@@ -4,21 +4,35 @@
  */
 import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
 import { HAND_CONTROL } from '../config/GameConfig.js';
+import { settings } from '../config/Settings.js';
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
+// Pinned to the installed @mediapipe/tasks-vision version (a mismatched
+// "@latest" WASM can break or slow down the JS bindings)
+const WASM_BASE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm';
+const MODEL_PATH = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+
 export class HandTracker {
   constructor() {
-    this.handLandmarker = null;
+    this.handLandmarker = null; // Main-thread fallback
+    this.worker = null;         // Preferred: inference in a Web Worker
+    this.workerBusy = false;
     this.videoElement = null;
     this.containerElement = null;
     this.isRunning = false;
     this.isReady = false;
+    this.initPromise = null;
     this.startPromise = null;
     this.lastVideoTime = -1;
     this.lastInferenceMs = 0;
 
     this.resetCalibration();
+  }
+
+  get inferenceIntervalMs() {
+    // Small tolerance so a 30 Hz camera is not skipped because of frame jitter
+    return 1000 / settings.get('handRateHz') - 1.5;
   }
 
   /** Discards the vertical baseline so it is measured again (1.5 s of visible hand). */
@@ -49,28 +63,75 @@ export class HandTracker {
     return this.isRunning && this.baselineY === null;
   }
 
-  async initialize() {
-    if (this.isReady) return true;
+  /** Loads the model once (worker first, main thread as fallback). Concurrent calls share the attempt. */
+  initialize() {
+    if (this.isReady) return Promise.resolve(true);
+    if (!this.initPromise) {
+      this.initPromise = (async () => {
+        this.isReady = (await this.initWorker()) || (await this.initMainThread());
+        return this.isReady;
+      })().finally(() => {
+        this.initPromise = null;
+      });
+    }
+    return this.initPromise;
+  }
 
+  async initWorker() {
+    if (typeof Worker === 'undefined' || typeof createImageBitmap === 'undefined') return false;
     try {
-      const vision = await FilesetResolver.forVisionTasks(
-        'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm'
-      );
+      const worker = new Worker(new URL('./handWorker.js', import.meta.url), { type: 'module' });
+      const ok = await new Promise((resolve) => {
+        const timeout = setTimeout(() => resolve(false), 20000);
+        worker.onmessage = (e) => {
+          if (e.data.type === 'ready' || e.data.type === 'error') {
+            clearTimeout(timeout);
+            if (e.data.type === 'error') console.warn('[HandTracker] Worker init error:', e.data.message);
+            resolve(e.data.type === 'ready');
+          }
+        };
+        worker.onerror = (e) => {
+          clearTimeout(timeout);
+          console.warn('[HandTracker] Worker failed to load:', e.message || e);
+          resolve(false);
+        };
+        worker.postMessage({ type: 'init', wasmBase: WASM_BASE, modelPath: MODEL_PATH });
+      });
+
+      if (!ok) {
+        worker.terminate();
+        return false;
+      }
+
+      worker.onmessage = (e) => {
+        if (e.data.type !== 'result') return;
+        this.workerBusy = false;
+        if (this.isRunning) this.processLandmarks(e.data.hand, performance.now());
+      };
+      worker.onerror = null;
+      this.worker = worker;
+      return true;
+    } catch (err) {
+      console.warn('[HandTracker] Web Worker unavailable, using main thread:', err);
+      return false;
+    }
+  }
+
+  async initMainThread() {
+    try {
+      const vision = await FilesetResolver.forVisionTasks(WASM_BASE);
 
       this.handLandmarker = await HandLandmarker.createFromOptions(vision, {
         baseOptions: {
-          modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+          modelAssetPath: MODEL_PATH,
           delegate: 'GPU'
         },
         runningMode: 'VIDEO',
         numHands: 1
       });
-
-      this.isReady = true;
       return true;
     } catch (err) {
       console.warn('[HandTracker] MediaPipe initialization error (camera disabled or offline):', err);
-      this.isReady = false;
       return false;
     }
   }
@@ -146,16 +207,26 @@ export class HandTracker {
    * @returns {{ targetLane: (number|null), jump: boolean, duck: boolean }}
    */
   update() {
-    if (this.isRunning && this.handLandmarker && this.videoElement) {
+    const video = this.videoElement;
+    if (this.isRunning && video && video.readyState >= 2) {
       const now = performance.now();
 
-      if (now - this.lastInferenceMs >= HAND_CONTROL.INFERENCE_INTERVAL_MS &&
-          this.videoElement.currentTime !== this.lastVideoTime) {
-        this.lastInferenceMs = now;
-        this.lastVideoTime = this.videoElement.currentTime;
-
-        const results = this.handLandmarker.detectForVideo(this.videoElement, now);
-        this.processLandmarks(results.landmarks ? results.landmarks[0] : null, now);
+      if (now - this.lastInferenceMs >= this.inferenceIntervalMs &&
+          video.currentTime !== this.lastVideoTime) {
+        if (this.worker) {
+          // Back-pressure: never queue frames while the worker is still busy
+          if (!this.workerBusy) {
+            this.lastInferenceMs = now;
+            this.lastVideoTime = video.currentTime;
+            this.sendFrameToWorker(video, now);
+          }
+        } else if (this.handLandmarker) {
+          this.lastInferenceMs = now;
+          this.lastVideoTime = video.currentTime;
+          const results = this.handLandmarker.detectForVideo(video, now);
+          const lm = results.landmarks && results.landmarks[0];
+          this.processLandmarks(lm ? [lm[0].x, lm[0].y, lm[9].x, lm[9].y] : null, now);
+        }
       }
     }
 
@@ -170,16 +241,30 @@ export class HandTracker {
     return actions;
   }
 
-  /** Turns one inference result into lane / jump / duck state. */
-  processLandmarks(landmarks, now) {
-    if (!landmarks) {
+  sendFrameToWorker(video, timestamp) {
+    this.workerBusy = true;
+    createImageBitmap(video)
+      .then((bitmap) => {
+        this.worker.postMessage({ type: 'frame', bitmap, timestamp }, [bitmap]);
+      })
+      .catch(() => {
+        this.workerBusy = false;
+      });
+  }
+
+  /**
+   * Turns one inference result into lane / jump / duck state.
+   * @param {number[]|null} hand - [wristX, wristY, middleBaseX, middleBaseY] (normalized), or null
+   */
+  processLandmarks(hand, now) {
+    if (!hand) {
       this.resetTracking();
       return;
     }
 
     // Hand center: midpoint between wrist (0) and middle finger base (9)
-    const rawX = 1 - (landmarks[0].x + landmarks[9].x) / 2; // Mirrored
-    const rawY = (landmarks[0].y + landmarks[9].y) / 2;
+    const rawX = 1 - (hand[0] + hand[2]) / 2; // Mirrored
+    const rawY = (hand[1] + hand[3]) / 2;
 
     const a = HAND_CONTROL.EMA_ALPHA;
     this.smoothX = this.smoothX === null ? rawX : this.smoothX + a * (rawX - this.smoothX);
@@ -210,14 +295,15 @@ export class HandTracker {
       return;
     }
 
+    const threshold = settings.get('handSensitivity');
     const offset = this.smoothY - this.baselineY;
-    this.isDuckGesture = offset > HAND_CONTROL.VERTICAL_THRESHOLD;
+    this.isDuckGesture = offset > threshold;
 
     // The flick only counts above the baseline, so that returning quickly
     // from a duck does not fire a jump
     const isFlickUp = velocityY < HAND_CONTROL.JUMP_VELOCITY &&
       rawY < this.baselineY - HAND_CONTROL.FLICK_MIN_RISE;
-    const isRaised = offset < -HAND_CONTROL.VERTICAL_THRESHOLD;
+    const isRaised = offset < -threshold;
 
     if (isRaised || isFlickUp) {
       if (this.jumpArmed && now - this.lastJumpMs > HAND_CONTROL.JUMP_COOLDOWN_MS) {

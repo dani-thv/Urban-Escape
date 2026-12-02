@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { GAME_CONSTANTS, ASSET_KEYS, COLORS, OBJECT_SIZES } from '../config/GameConfig.js';
+import { settings } from '../config/Settings.js';
 import { PerspectiveEngine } from '../systems/PerspectiveEngine.js';
 
 export const OBJECT_TYPES = {
@@ -9,48 +10,72 @@ export const OBJECT_TYPES = {
   HEAL_ITEM: 'HEAL_ITEM'
 };
 
+const NO_COLLISION = Object.freeze({ collided: false });
+
+// Reused projection result (render reads it immediately)
+const PROJ = { x: 0, y: 0, scale: 0, visible: false };
+
+/**
+ * Obstacle / pickup on the road. Instances are pooled by SpawnerSystem:
+ * spawn() activates one, deactivate() hides it for reuse (no destroy / GC).
+ */
 export class WorldObject {
   /**
-   * @param {Phaser.Scene} scene 
-   * @param {string} type - from OBJECT_TYPES
-   * @param {number} laneIndex - -1, 0, 1
-   * @param {number} initialZ - depth (e.g. 1000)
+   * @param {Phaser.Scene} scene
+   * @param {string} type - from OBJECT_TYPES (fixed for the life of the instance)
    */
-  constructor(scene, type, laneIndex, initialZ = GAME_CONSTANTS.SPAWN_Z) {
+  constructor(scene, type) {
     this.scene = scene;
     this.type = type;
-    this.laneIndex = laneIndex;
-    this.z = initialZ;
-    this.despawned = false;
-    this.collected = false;
 
-    // World Y baseline
-    this.worldY = GAME_CONSTANTS.BASE_WORLD_Y;
-    this.hoverPhase = Math.random() * Math.PI * 2;
-
-    // Sprite setup
-    const textureKey = this.getTextureKey(type);
-    this.sprite = scene.add.image(GAME_CONSTANTS.WIDTH / 2, GAME_CONSTANTS.HORIZON_Y, textureKey);
+    this.sprite = scene.add.image(0, 0, this.getTextureKey(type));
     this.sprite.setOrigin(0.5, 1.0); // Origin at bottom-center of the object
     this.sprite.setVisible(false);
+    this.sprite.setActive(false);
 
     // Fit the texture inside its world-space box (keeps every object within one lane)
-    const size = this.getSize(type);
-    this.size = size;
-    this.fitScale = Math.min(size.width / this.sprite.width, size.height / this.sprite.height);
+    this.size = this.getSize(type);
+    this.fitScale = Math.min(this.size.width / this.sprite.width, this.size.height / this.sprite.height);
 
     // Note: in this projection a smaller worldY is higher on screen
     this.baseY = GAME_CONSTANTS.BASE_WORLD_Y;
     if (type === OBJECT_TYPES.HEAL_ITEM) {
       this.baseY -= 36; // Floating above the ground
     }
-    this.worldY = this.baseY;
 
     // Rising particles for the neon shortcut
-    this.particles = null;
-    if (type === OBJECT_TYPES.SHORTCUT) {
-      this.particles = scene.add.graphics();
-    }
+    this.particles = type === OBJECT_TYPES.SHORTCUT ? scene.add.graphics() : null;
+
+    this.inUse = false;
+    this.despawned = true;
+    this.collected = false;
+  }
+
+  /** Activates this (pooled) instance at the far end of a lane. */
+  spawn(laneIndex, z = GAME_CONSTANTS.SPAWN_Z) {
+    this.laneIndex = laneIndex;
+    this.z = z;
+    this.worldY = this.baseY;
+    this.hoverPhase = Math.random() * Math.PI * 2;
+    this.despawned = false;
+    this.collected = false;
+    this.inUse = true;
+    this.lastDepth = -1;
+    this.lastAlpha = -1;
+
+    this.sprite.setActive(true);
+    this.sprite.setAngle(0);
+    this.sprite.setAlpha(0);
+    return this;
+  }
+
+  /** Hides the instance and returns it to the pool. */
+  deactivate() {
+    this.inUse = false;
+    this.despawned = true;
+    this.sprite.setVisible(false);
+    this.sprite.setActive(false);
+    if (this.particles) this.particles.clear();
   }
 
   getSize(type) {
@@ -100,56 +125,66 @@ export class WorldObject {
   }
 
   render(playerX, cameraY) {
-    if (this.despawned || this.collected || !this.sprite.active) {
+    if (this.despawned || this.collected) {
       this.sprite.setVisible(false);
       if (this.particles) this.particles.clear();
       return;
     }
 
-    const proj = PerspectiveEngine.project(this.laneIndex, this.worldY, this.z, playerX, cameraY);
+    const proj = PerspectiveEngine.project(this.laneIndex, this.worldY, this.z, playerX, cameraY, PROJ);
 
-    if (proj.visible) {
-      this.sprite.setVisible(true);
-      this.sprite.setPosition(proj.x, proj.y);
-      const scale = proj.scale * this.fitScale;
-      this.sprite.setScale(scale);
-      // Fake spin + wobble for the healing item
-      if (this.type === OBJECT_TYPES.HEAL_ITEM) {
-        this.sprite.scaleX = scale * (0.7 + 0.3 * Math.abs(Math.cos(this.hoverPhase * 0.7)));
-        this.sprite.setAngle(Math.sin(this.hoverPhase * 0.5) * 8);
-      }
-      // Closer objects appear in front (offset keeps them above road and scenery)
-      const depth = 10 + Math.round(GAME_CONSTANTS.Z_MAX - this.z);
-      this.sprite.setDepth(depth);
-
-      // Optional comic fade-in near horizon
-      if (this.z > 800) {
-        this.sprite.setAlpha(Phaser.Math.Clamp((1000 - this.z) / 200, 0, 1));
-      } else {
-        this.sprite.setAlpha(1);
-      }
-
-      if (this.particles) {
-        this.renderParticles(proj, depth + 0.5);
-      }
-    } else {
+    if (!proj.visible) {
       this.sprite.setVisible(false);
       if (this.particles) this.particles.clear();
+      return;
+    }
+
+    const sprite = this.sprite;
+    sprite.setVisible(true);
+    sprite.setPosition(proj.x, proj.y);
+    const scale = proj.scale * this.fitScale;
+    sprite.setScale(scale);
+
+    // Fake spin + wobble for the healing item
+    if (this.type === OBJECT_TYPES.HEAL_ITEM) {
+      sprite.scaleX = scale * (0.7 + 0.3 * Math.abs(Math.cos(this.hoverPhase * 0.7)));
+      sprite.angle = Math.sin(this.hoverPhase * 0.5) * 8;
+    }
+
+    // Closer objects appear in front (offset keeps them above road and scenery).
+    // Only touch depth when it changes: setDepth forces a display-list re-sort.
+    const depth = 10 + Math.round(GAME_CONSTANTS.Z_MAX - this.z);
+    if (depth !== this.lastDepth) {
+      sprite.setDepth(depth);
+      this.lastDepth = depth;
+    }
+
+    // Comic fade-in near horizon
+    const alpha = this.z > 800 ? Phaser.Math.Clamp((1000 - this.z) / 200, 0, 1) : 1;
+    if (alpha !== this.lastAlpha) {
+      sprite.setAlpha(alpha);
+      this.lastAlpha = alpha;
+    }
+
+    if (this.particles) {
+      this.renderParticles(proj, depth + 0.5, alpha);
     }
   }
 
-  renderParticles(proj, depth) {
-    const { width, height } = this.size;
+  renderParticles(proj, depth, alpha) {
     const g = this.particles;
     g.clear();
-    g.setDepth(depth);
-    g.fillStyle(COLORS.NEON_CYAN, 1);
 
-    const count = 14;
+    const count = settings.quality.shortcutParticles;
+    if (count === 0) return;
+
+    const { width, height } = this.size;
+    if (g.depth !== depth) g.setDepth(depth);
+    g.fillStyle(COLORS.NEON_CYAN, alpha);
+
     for (let i = 0; i < count; i++) {
       const rise = (this.hoverPhase * 0.18 + i / count) % 1;
       const offsetX = (((i * 37) % count) / (count - 1) - 0.5) * width * 0.8;
-      g.setAlpha(this.sprite.alpha);
       g.fillCircle(
         proj.x + offsetX * proj.scale,
         proj.y - rise * height * proj.scale,
@@ -160,70 +195,61 @@ export class WorldObject {
 
   /**
    * Evaluates collision with the player when the object is within collision threshold.
-   * @param {PlayerState} player 
+   * @param {PlayerState} player
    * @returns {{ collided: boolean, type: string, action: string }}
    */
   checkCollision(player) {
     if (this.despawned || this.collected) {
-      return { collided: false };
+      return NO_COLLISION;
     }
 
     // Must be in close Z range to the player's camera
     const isCloseZ = this.z <= GAME_CONSTANTS.COLLISION_Z_THRESHOLD && this.z >= (GAME_CONSTANTS.Z_MIN - 5);
     if (!isCloseZ) {
-      return { collided: false };
+      return NO_COLLISION;
     }
 
-    // Must be in the same lane
-    // Check continuous distance between player's current X and object's lane X
+    // Must be in the same lane (continuous distance between player X and object lane X)
     const objectWorldX = this.laneIndex * GAME_CONSTANTS.LANE_WIDTH;
     const lateralDist = Math.abs(player.playerX - objectWorldX);
-    const inSameLane = lateralDist < (GAME_CONSTANTS.LANE_WIDTH * 0.42);
-
-    if (!inSameLane) {
-      return { collided: false };
+    if (lateralDist >= GAME_CONSTANTS.LANE_WIDTH * 0.42) {
+      return NO_COLLISION;
     }
 
     // Lane match! Now check vertical dodging mechanics per object type
     switch (this.type) {
       case OBJECT_TYPES.BARRIER_JUMP: {
-        // Low barrier: Dodged if player jumped high enough (e.g. jumpHeight > 80)
+        // Low barrier: dodged if the player jumped high enough
         if (player.isJumping && player.jumpHeight > 75) {
-          // Successfully jumped over!
-          return { collided: false, action: 'dodged_jump' };
+          return NO_COLLISION;
         }
-        // Hit!
         this.collected = true;
         return { collided: true, type: this.type, action: 'damage' };
       }
 
       case OBJECT_TYPES.FOOD_STAND_DUCK: {
-        // High awning: Dodged if player is ducking (duckFactor > 0.45)
+        // High awning: dodged if the player is ducking
         if (player.isDucking && player.duckFactor > 0.45) {
-          // Successfully ducked under!
-          return { collided: false, action: 'dodged_duck' };
+          return NO_COLLISION;
         }
-        // Hit!
         this.collected = true;
         return { collided: true, type: this.type, action: 'damage' };
       }
 
       case OBJECT_TYPES.SHORTCUT: {
-        // Collectible boost
         this.collected = true;
         this.despawned = true;
         return { collided: true, type: this.type, action: 'shortcut' };
       }
 
       case OBJECT_TYPES.HEAL_ITEM: {
-        // Collectible heal
         this.collected = true;
         this.despawned = true;
         return { collided: true, type: this.type, action: 'heal' };
       }
 
       default:
-        return { collided: false };
+        return NO_COLLISION;
     }
   }
 
@@ -232,9 +258,10 @@ export class WorldObject {
   }
 
   destroy() {
-    this.despawned = true;
+    this.deactivate();
     if (this.sprite) {
       this.sprite.destroy();
+      this.sprite = null;
     }
     if (this.particles) {
       this.particles.destroy();
