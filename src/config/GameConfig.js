@@ -74,7 +74,8 @@ export const OBJECT_SIZES = {
 
 // Inference rate and vertical sensitivity are player settings (see Settings.js)
 export const HAND_CONTROL = {
-  EMA_ALPHA: 0.35,
+  EMA_ALPHA: 0.5,          // Higher = more responsive, lower = smoother
+  ZONE_HYSTERESIS: 0.03,   // Extra margin to leave a lane zone (prevents flicker)
   ACTIVE_MIN: 0.18,
   ACTIVE_MAX: 0.82,
   LEFT_LIMIT: 0.36,

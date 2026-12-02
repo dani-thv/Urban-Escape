@@ -261,7 +261,11 @@ export class HUDScene extends Phaser.Scene {
       this.distanceText.setText(`${Math.floor(chase.totalDistanceMeters)} m`);
 
       if (settings.get('showFps')) {
-        this.fpsText.setVisible(true).setText(`${Math.round(this.game.loop.actualFps)} FPS`);
+        let fps = `${Math.round(this.game.loop.actualFps)} FPS`;
+        if (handTracker.isRunning) {
+          fps += `  ·  Mano: ${handTracker.mode} ${Math.round(handTracker.avgInferenceMs)} ms`;
+        }
+        this.fpsText.setVisible(true).setText(fps);
       } else if (this.fpsText.visible) {
         this.fpsText.setVisible(false);
       }

@@ -2,10 +2,14 @@
  * Urban Escape - Hand landmark inference off the main thread.
  *
  * Protocol:
- *   main -> { type: 'init', wasmBase, modelPath }
- *   worker -> { type: 'ready' } | { type: 'error', message }
+ *   main -> { type: 'init', wasmBase, modelPath, delegate: 'CPU' | 'GPU' }
+ *   worker -> { type: 'ready', delegate } | { type: 'error', message }
  *   main -> { type: 'frame', bitmap: ImageBitmap, timestamp }   (bitmap is transferred)
- *   worker -> { type: 'result', hand: [x0, y0, x9, y9] | null, timestamp }
+ *   worker -> { type: 'result', hand: [x0, y0, x9, y9] | null, timestamp, ms }
+ *
+ * CPU is the default delegate: the GPU delegate opens its own WebGL context and
+ * competes with Phaser's renderer for the GPU, which drops the game's FPS on
+ * integrated graphics. The SIMD WASM build on CPU easily keeps up at 15-30 Hz.
  */
 import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
 
@@ -25,16 +29,19 @@ self.onmessage = async (event) => {
   const msg = event.data;
 
   if (msg.type === 'init') {
+    const preferred = msg.delegate === 'GPU' ? 'GPU' : 'CPU';
+    const fallback = preferred === 'GPU' ? 'CPU' : 'GPU';
     try {
+      let delegate = preferred;
       try {
-        landmarker = await createLandmarker(msg.wasmBase, msg.modelPath, 'GPU');
-      } catch (gpuError) {
-        // Some browsers have no WebGL in workers: fall back to CPU inference
-        landmarker = await createLandmarker(msg.wasmBase, msg.modelPath, 'CPU');
+        landmarker = await createLandmarker(msg.wasmBase, msg.modelPath, preferred);
+      } catch (firstError) {
+        delegate = fallback;
+        landmarker = await createLandmarker(msg.wasmBase, msg.modelPath, fallback);
       }
-      self.postMessage({ type: 'ready' });
+      self.postMessage({ type: 'ready', delegate });
     } catch (err) {
-      self.postMessage({ type: 'error', message: String(err && err.message || err) });
+      self.postMessage({ type: 'error', message: String((err && err.message) || err) });
     }
     return;
   }
@@ -42,6 +49,7 @@ self.onmessage = async (event) => {
   if (msg.type === 'frame') {
     const bitmap = msg.bitmap;
     let hand = null;
+    const t0 = performance.now();
     try {
       if (landmarker) {
         const results = landmarker.detectForVideo(bitmap, msg.timestamp);
@@ -53,6 +61,6 @@ self.onmessage = async (event) => {
     } finally {
       bitmap.close();
     }
-    self.postMessage({ type: 'result', hand, timestamp: msg.timestamp });
+    self.postMessage({ type: 'result', hand, timestamp: msg.timestamp, ms: performance.now() - t0 });
   }
 };

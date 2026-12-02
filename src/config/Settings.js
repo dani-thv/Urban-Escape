@@ -35,7 +35,10 @@ export const QUALITY_PRESETS = {
 
 export const QUALITY_LABELS = { high: 'ALTA', medium: 'MEDIA', low: 'BAJA' };
 
+const SETTINGS_VERSION = 2;
+
 const DEFAULTS = {
+  version: SETTINGS_VERSION,
   masterVolume: 0.8,
   musicVolume: 0.7,
   sfxVolume: 0.8,
@@ -43,7 +46,8 @@ const DEFAULTS = {
   screenShake: true,
   flashes: true,
   showFps: false,
-  handRateHz: 30,
+  handRateHz: 20,
+  handDelegate: 'CPU',   // 'CPU' (default, does not compete with the game for the GPU) or 'GPU'
   handSensitivity: 0.14, // Vertical offset (normalized) that triggers duck / jump
   keyBindings: DEFAULT_BINDINGS
 };
@@ -62,7 +66,12 @@ class SettingsStore {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const saved = JSON.parse(raw);
+        // v1 saved 30 Hz as the default camera rate; the lighter 20 Hz is the new default
+        if (!saved.version || saved.version < 2) {
+          delete saved.handRateHz;
+        }
         Object.assign(this.data, saved);
+        this.data.version = SETTINGS_VERSION;
         // Merge bindings so new actions keep their defaults
         this.data.keyBindings = { ...clone(DEFAULT_BINDINGS), ...(saved.keyBindings || {}) };
       }

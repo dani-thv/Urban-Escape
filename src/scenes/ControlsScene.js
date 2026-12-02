@@ -77,13 +77,16 @@ export class ControlsScene extends Phaser.Scene {
 
     const info = [
       '🎮 GAMEPAD:  Stick / Cruceta = moverse  ·  A = saltar  ·  B = agacharse  ·  START = pausa',
-      '✋ MANO (cámara):  izquierda / centro / derecha = carril  ·  subir = saltar  ·  bajar = agacharse',
+      '✋ MANO (cámara):  1) Al activarla, deja la mano quieta 1,5 s a media altura (calibración)',
+      '2) Mueve la mano a izquierda / centro / derecha para cambiar de carril',
+      '3) Sube la mano (o un golpe rápido hacia arriba) = saltar  ·  bájala y mantenla = agacharse',
+      'C recalibra  ·  Shift + C apaga  ·  Mejor con buena luz y la mano a 40-70 cm de la cámara',
       '↑↓ elegir acción  ·  ←→ elegir casilla  ·  ENTER cambiar tecla  ·  SUPR borrar  ·  ESC volver'
     ].join('\n');
     content.push(this.add.text(0, y, info, {
       fontFamily: FONT, fontSize: '13px', fontStyle: '700', color: COLORS.STR.METALLIC_GRAY, align: 'center', lineSpacing: 6
     }).setOrigin(0.5, 0));
-    y += 76;
+    y += 150;
 
     this.contentTop = -100;
     this.contentHeight = y + 20 - this.contentTop;

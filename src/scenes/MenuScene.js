@@ -100,6 +100,17 @@ export class MenuScene extends Phaser.Scene {
     });
 
     bindResize(this, (w, h) => this.layout(w, h));
+
+    // 7. Preload the hand-tracking model in the background (no camera yet), so
+    // turning the camera on later is instant instead of a long freeze
+    if (!this.handTracker.isReady) {
+      this.time.delayedCall(1200, () => {
+        this.handTracker.initialize().then(() => {
+          if (this.sys.isActive() || this.sys.isPaused()) this.refreshCameraButton();
+        });
+        this.refreshCameraButton();
+      });
+    }
   }
 
   /** Responsive layout: buttons on the left, controls card on the right (stacked on narrow screens). */
@@ -149,6 +160,10 @@ export class MenuScene extends Phaser.Scene {
 
   update(time, delta) {
     this.effects.update(Math.min(delta / 1000, 0.1), MENU_CHASE, MENU_PLAYER);
+
+    // Keep the webcam guide (zones / calibration) live while in the menu.
+    // The gesture events themselves are ignored here.
+    if (this.handTracker.isRunning) this.handTracker.update();
   }
 
   refreshControlsCard() {
@@ -194,6 +209,11 @@ export class MenuScene extends Phaser.Scene {
 
   refreshCameraButton() {
     const active = this.handTracker.isRunning;
+    if (!active && this.handTracker.isLoading) {
+      this.cameraBtn.setLabel('CÁMARA: CARGANDO MODELO...');
+      this.cameraBtn.setColor(COLORS.METALLIC_GRAY);
+      return;
+    }
     this.cameraBtn.setLabel(`CONTROL POR CÁMARA: ${active ? 'ACTIVADO' : 'DESACTIVADO'}`);
     this.cameraBtn.setColor(active ? COLORS.ENERGY_GREEN : COLORS.METALLIC_GRAY);
   }

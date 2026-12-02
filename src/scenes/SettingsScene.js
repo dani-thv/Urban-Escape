@@ -12,7 +12,8 @@ const HAND_SENSITIVITY = [
   { value: 0.14, label: 'MEDIA' },
   { value: 0.10, label: 'ALTA' }
 ];
-const HAND_RATES = [15, 30];
+const HAND_RATES = [15, 20, 30];
+const HAND_DELEGATES = ['CPU', 'GPU'];
 
 const PANEL_W = 720;
 const ROW_GAP = 54;
@@ -77,6 +78,12 @@ export class SettingsScene extends Phaser.Scene {
         label: 'Frecuencia de detección',
         getText: () => `${settings.get('handRateHz')} Hz`,
         onChange: (dir) => settings.set('handRateHz', cycle(HAND_RATES, settings.get('handRateHz'), dir))
+      },
+      {
+        // CPU runs in its own thread without touching the GPU the game uses
+        label: 'Procesador de la cámara',
+        getText: () => (settings.get('handDelegate') === 'GPU' ? 'GPU' : 'CPU (recom.)'),
+        onChange: (dir) => settings.set('handDelegate', cycle(HAND_DELEGATES, settings.get('handDelegate'), dir))
       },
       {
         label: 'Sensibilidad vertical',
