@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { GAME_CONSTANTS, COLORS, ASSET_KEYS, VIEW } from '../config/GameConfig.js';
+import { GAME_CONSTANTS, ASSET_KEYS, VIEW } from '../config/GameConfig.js';
 import { settings } from '../config/Settings.js';
 import { PerspectiveEngine } from '../systems/PerspectiveEngine.js';
 import { ChaseSystem } from '../systems/ChaseSystem.js';
@@ -150,15 +150,14 @@ export class GameScene extends Phaser.Scene {
     const curbLeftNear = project(-SIDEWALK_EDGE, BASE_WORLD_Y, Z_MIN, playerX, cameraY, P[5]);
     const curbRightFar = project(SIDEWALK_EDGE, BASE_WORLD_Y, Z_MAX, playerX, cameraY, P[6]);
     const curbRightNear = project(SIDEWALK_EDGE, BASE_WORLD_Y, Z_MIN, playerX, cameraY, P[7]);
-    const nearExtra = 100 * zoom;
 
     // Main asphalt surface
     g.fillStyle(0x141512, 1);
     g.beginPath();
     g.moveTo(leftFar.x, leftFar.y);
     g.lineTo(rightFar.x, rightFar.y);
-    g.lineTo(rightNear.x, rightNear.y + nearExtra);
-    g.lineTo(leftNear.x, leftNear.y + nearExtra);
+    g.lineTo(rightNear.x, rightNear.y);
+    g.lineTo(leftNear.x, leftNear.y);
     g.closePath();
     g.fillPath();
 
@@ -167,25 +166,20 @@ export class GameScene extends Phaser.Scene {
     g.beginPath();
     g.moveTo(curbLeftFar.x, curbLeftFar.y);
     g.lineTo(leftFar.x, leftFar.y);
-    g.lineTo(leftNear.x, leftNear.y + nearExtra);
-    g.lineTo(curbLeftNear.x, curbLeftNear.y + nearExtra);
+    g.lineTo(leftNear.x, leftNear.y);
+    g.lineTo(curbLeftNear.x, curbLeftNear.y);
     g.closePath();
     g.moveTo(rightFar.x, rightFar.y);
     g.lineTo(curbRightFar.x, curbRightFar.y);
-    g.lineTo(curbRightNear.x, curbRightNear.y + nearExtra);
-    g.lineTo(rightNear.x, rightNear.y + nearExtra);
+    g.lineTo(curbRightNear.x, curbRightNear.y);
+    g.lineTo(rightNear.x, rightNear.y);
     g.closePath();
     g.fillPath();
 
     // Road border solid lines
     g.lineStyle(4, 0x8e8677, 0.9);
-    g.lineBetween(leftFar.x, leftFar.y, leftNear.x, leftNear.y + nearExtra);
-    g.lineBetween(rightFar.x, rightFar.y, rightNear.x, rightNear.y + nearExtra);
-
-    // Comic black outer outlines
-    g.lineStyle(2, COLORS.ASPHALT_BLACK, 1);
-    g.lineBetween(curbLeftFar.x, curbLeftFar.y, curbLeftNear.x, curbLeftNear.y + nearExtra);
-    g.lineBetween(curbRightFar.x, curbRightFar.y, curbRightNear.x, curbRightNear.y + nearExtra);
+    g.lineBetween(leftFar.x, leftFar.y, leftNear.x, leftNear.y);
+    g.lineBetween(rightFar.x, rightFar.y, rightNear.x, rightNear.y);
 
     // Lane dividers: pseudo-3D dashed lines. Both dividers share the same depth
     // per segment, so they are drawn together and the line style only changes

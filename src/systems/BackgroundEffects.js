@@ -20,6 +20,23 @@ const FACADE_COLORS = [0x211f1a, 0x29251f, 0x1c201e];
 const ASH_TEXTURE = 'fx_ash_dots';
 const WINDOW_ROWS = [0.35, 0.65];
 const WINDOW_COLS = [0.3, 0.7];
+const SIGN_GLYPHS = {
+  A: ['010', '101', '111', '101', '101'],
+  B: ['110', '101', '110', '101', '110'],
+  E: ['111', '100', '110', '100', '111'],
+  H: ['101', '101', '111', '101', '101'],
+  I: ['111', '010', '010', '010', '111'],
+  L: ['100', '100', '100', '100', '111'],
+  O: ['010', '101', '101', '101', '010'],
+  R: ['110', '101', '110', '101', '101'],
+  T: ['111', '010', '010', '010', '010'],
+  X: ['101', '101', '010', '101', '101']
+};
+const SIGNS = [
+  { label: 'HOTEL', color: 0xc67957 },
+  { label: 'BAR', color: 0xb55954 },
+  { label: 'EXIT', color: 0x789f90 }
+];
 
 /**
  * Small texture with 4 frames (2 sizes x 2 colors) so every ash is drawn by a
@@ -83,13 +100,17 @@ export class BackgroundEffects {
 
     this.facadePoints = Array.from({ length: 4 }, () => ({}));
     this.lampPoints = [{}, {}];
+    this.signSpacing = 0;
     this.buildings = [];
     for (const side of [-1, 1]) {
       for (let i = 0; i < BUILDINGS_PER_SIDE; i++) {
         const z = GAME_CONSTANTS.Z_MIN + i * BUILDING_SPACING;
-        this.buildings.push(this.randomizeBuilding({ side, z }));
+        const building = this.randomizeBuilding({ side, z });
+        if (side === 1 && i === 4) building.sign = Phaser.Math.RND.pick(SIGNS);
+        this.buildings.push(building);
       }
     }
+    this.signSpacing = Phaser.Math.Between(10, 16);
     this.sortBuildings();
 
     ensureAshTexture(scene);
@@ -121,6 +142,7 @@ export class BackgroundEffects {
   }
 
   randomizeBuilding(building) {
+    building.sign = null;
     building.height = Phaser.Math.Between(235, 440);
     building.facade = Phaser.Math.Between(0, 2);
     building.hasLamp = building.facade !== 1;
@@ -194,6 +216,10 @@ export class BackgroundEffects {
       if (b.z + BUILDING_SPACING <= Z_MIN) {
         b.z += BUILDINGS_PER_SIDE * BUILDING_SPACING;
         this.randomizeBuilding(b);
+        if (--this.signSpacing <= 0) {
+          b.sign = Phaser.Math.RND.pick(SIGNS);
+          this.signSpacing = Phaser.Math.Between(10, 16);
+        }
         recycled = true;
       }
     }
@@ -230,10 +256,15 @@ export class BackgroundEffects {
     g.fillStyle(FACADE_COLORS[b.facade], 1);
     g.fillPoints(points, true);
     g.lineStyle(2, COLORS.ASPHALT_BLACK, 1);
-    g.strokePoints(points, true);
+    g.beginPath();
+    g.moveTo(baseNear.x, baseNear.y);
+    g.lineTo(roofNear.x, roofNear.y);
+    g.lineTo(roofFar.x, roofFar.y);
+    g.lineTo(baseFar.x, baseFar.y);
+    g.strokePath();
 
     const middleZ = (zNear + zFar) / 2;
-    if (b.facade === 1) this.drawNeonSign(g, b, PerspectiveEngine.projectTemp(lane, ground - b.height * 0.38, middleZ, playerX, cameraY));
+    if (b.sign) this.drawNeonSign(g, b, PerspectiveEngine.projectTemp(lane, ground - b.height * 0.50, middleZ, playerX, cameraY));
     if (b.hasLamp) this.drawStreetlamp(g, b, middleZ, playerX, cameraY);
     const peek = (this.time + b.blink) % 5.8;
     if (b.hasRoofWatcher && peek > 3.1 && peek < 4.8) {
@@ -324,19 +355,29 @@ export class BackgroundEffects {
   }
 
   drawNeonSign(g, building, anchor) {
-    const unit = Math.max(1, Math.round(Math.min(5 * VIEW.zoom, 3 * anchor.scale)));
-    const x = Math.round(anchor.x) - 7 * unit;
-    const y = Math.round(anchor.y);
-    const phase = (this.time + building.blink) % 5.7;
-    const lit = !settings.get('flashes') || phase > 0.22;
-    const color = building.side < 0 ? 0x9a4d3c : 0x6b867b;
-    g.fillStyle(COLORS.ASPHALT_BLACK, 1);
-    g.fillRect(x, y, 14 * unit, 7 * unit);
-    g.fillStyle(color, lit ? 0.67 : 0.14);
-    g.fillRect(x + unit, y + unit, 12 * unit, unit);
-    g.fillRect(x + unit, y + 5 * unit, 12 * unit, unit);
-    for (const offset of [3, 6, 9]) {
-      g.fillRect(x + offset * unit, y + 3 * unit, 2 * unit, unit);
+    const unit = Math.max(1, Math.round(Math.min(4 * VIEW.zoom, 3.7 * anchor.scale)));
+    const { label, color } = building.sign;
+    const width = label.length * 4 + 3;
+    const x = Math.round(anchor.x - (width * unit) / 2);
+    const y = Math.round(anchor.y - 5 * unit);
+    const phase = (this.time + building.blink) % 4.8;
+    const dim = settings.get('flashes') && (phase < 0.13 || (phase > 0.25 && phase < 0.39));
+    g.fillStyle(color, dim ? 0.025 : 0.12);
+    g.fillRect(x - unit, y - unit, (width + 2) * unit, 11 * unit);
+    g.fillStyle(0x0e0d0b, 1);
+    g.fillRect(x, y, width * unit, 9 * unit);
+    g.lineStyle(unit, color, dim ? 0.16 : 0.64);
+    g.strokeRect(x + unit / 2, y + unit / 2, (width - 1) * unit, 8 * unit);
+    g.fillStyle(color, dim ? 0.17 : 0.94);
+    for (let letter = 0; letter < label.length; letter++) {
+      const glyph = SIGN_GLYPHS[label[letter]];
+      for (let row = 0; row < glyph.length; row++) {
+        for (let col = 0; col < 3; col++) {
+          if (glyph[row][col] === '1') {
+            g.fillRect(x + (2 + letter * 4 + col) * unit, y + (2 + row) * unit, unit, unit);
+          }
+        }
+      }
     }
   }
 
