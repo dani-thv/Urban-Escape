@@ -19,7 +19,7 @@ export class BackgroundUFO {
     this.direction = fromLeft ? 1 : -1;
     this.size = Phaser.Math.FloatBetween(0.55, 1.1) * VIEW.zoom; // Smaller = farther away
     this.hasBeam = this.size < 0.85 * VIEW.zoom && Math.random() < 0.7;
-    this.beamColor = Math.random() < 0.5 ? COLORS.NEON_CYAN : COLORS.ENERGY_GREEN;
+    this.beamColor = 0x869283;
 
     this.start = { x: fromLeft ? -80 : VIEW.width + 80, y: Phaser.Math.Between(95, 200) * s };
     this.hover = { x: VIEW.width * Phaser.Math.FloatBetween(0.27, 0.73), y: Phaser.Math.Between(165, 210) * s };
@@ -85,7 +85,7 @@ export class BackgroundUFO {
 
     // Light trail
     for (let i = 1; i < this.trail.length; i++) {
-      g.lineStyle(i * s, COLORS.NEON_CYAN, i / this.trail.length * 0.6);
+      g.lineStyle(i * s, 0x74817b, i / this.trail.length * 0.6);
       g.lineBetween(this.trail[i - 1].x, this.trail[i - 1].y, this.trail[i].x, this.trail[i].y);
     }
 
@@ -102,20 +102,20 @@ export class BackgroundUFO {
     }
 
     // Cyan dome
-    g.fillStyle(COLORS.NEON_CYAN, 1);
+    g.fillStyle(0x74817b, 1);
     g.fillEllipse(x, y - 8 * s, 38 * s, 28 * s);
     g.lineStyle(3, COLORS.ASPHALT_BLACK, 1);
     g.strokeEllipse(x, y - 8 * s, 38 * s, 28 * s);
 
     // Saucer hull
-    g.fillStyle(COLORS.METALLIC_GRAY, 1);
+    g.fillStyle(0x504d48, 1);
     g.fillEllipse(x, y + 2 * s, 92 * s, 24 * s);
     g.strokeEllipse(x, y + 2 * s, 92 * s, 24 * s);
 
     // Blinking lower lights
     const phase = Math.floor(this.time * 6) % 2;
     for (let i = 0; i < 5; i++) {
-      g.fillStyle((i + phase) % 2 === 0 ? COLORS.WARM_ORANGE : COLORS.ALARM_RED, 1);
+      g.fillStyle((i + phase) % 2 === 0 ? 0x9b7950 : 0x722f2c, 1);
       g.fillCircle(x + (i - 2) * 17 * s, y + 6 * s, 3.5 * s);
     }
   }

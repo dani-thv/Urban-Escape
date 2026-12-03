@@ -62,27 +62,27 @@ export class PauseScene extends Phaser.Scene {
   }
 
   openOverlay(key) {
-    this.audio.playShortcut();
+    this.audio.playUiMove();
     this.nav.enabled = false;
     this.scene.pause();
     this.scene.launch(key, { returnTo: 'PauseScene' });
   }
 
   resumeGame() {
-    this.audio.playShortcut();
+    this.audio.playUiMove();
     this.scene.stop();
     this.scene.resume('HUDScene');
     this.scene.resume('GameScene');
   }
 
   restartGame() {
-    this.audio.playShortcut();
+    this.audio.playUiMove();
     this.scene.stop('HUDScene');
     this.scene.start('GameScene'); // Restarts the paused GameScene and stops this one
   }
 
   gotoMenu() {
-    this.audio.playShortcut();
+    this.audio.playUiMove();
     this.scene.stop('HUDScene');
     this.scene.stop('GameScene');
     this.scene.start('MenuScene');

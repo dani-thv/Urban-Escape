@@ -43,8 +43,8 @@ export class PreloadScene extends Phaser.Scene {
 
     const bg = this.add.rectangle(WIDTH / 2, HEIGHT / 2, WIDTH, HEIGHT, COLORS.ASPHALT_BLACK);
 
-    const title = this.add.text(WIDTH / 2, HEIGHT / 2 - 80, 'URBAN ESCAPE', {
-      fontFamily: 'system-ui, -apple-system, sans-serif',
+    const title = this.add.text(WIDTH / 2, HEIGHT / 2 - 80, 'ESCAPE LNX', {
+      fontFamily: 'monospace',
       fontSize: '44px',
       fontStyle: '900',
       color: COLORS.STR.NEON_CYAN,
@@ -53,21 +53,21 @@ export class PreloadScene extends Phaser.Scene {
     }).setOrigin(0.5);
 
     const subtitle = this.add.text(WIDTH / 2, HEIGHT / 2 - 30, 'CARGANDO CIUDAD NOCTURNA...', {
-      fontFamily: 'system-ui, -apple-system, sans-serif',
+      fontFamily: 'monospace',
       fontSize: '16px',
       color: COLORS.STR.METALLIC_GRAY
     }).setOrigin(0.5);
 
     const progressBox = this.add.graphics();
     progressBox.lineStyle(3, COLORS.METALLIC_GRAY, 1);
-    progressBox.strokeRoundedRect(WIDTH / 2 - 180, HEIGHT / 2 + 30, 360, 24, 6);
+    progressBox.strokeRect(WIDTH / 2 - 180, HEIGHT / 2 + 30, 360, 24);
 
     const progressBar = this.add.graphics();
 
     this.load.on('progress', (value) => {
       progressBar.clear();
       progressBar.fillStyle(COLORS.NEON_CYAN, 1);
-      progressBar.fillRoundedRect(WIDTH / 2 - 176, HEIGHT / 2 + 34, 352 * value, 16, 4);
+      progressBar.fillRect(WIDTH / 2 - 176, HEIGHT / 2 + 34, 352 * value, 16);
     });
   }
 
@@ -126,6 +126,26 @@ export class PreloadScene extends Phaser.Scene {
 
     // Generate procedural textures for any missing or failed assets
     this.ensureProceduralTextures();
+    if (!this.textures.exists('lnx_capture_face')) this.generateLnxFace();
+    if (!this.textures.exists('wrecked_car')) {
+      this.generateCarTexture();
+    }
+    if (!this.textures.exists('lnx_wordmark')) {
+      this.paint('lnx_wordmark', 240, 84, 12, r => {
+        const rows = [
+          '110000 110011 110011',
+          '110000 111011 110011',
+          '110000 111111 011110',
+          '110000 110111 001100',
+          '110000 110011 011110',
+          '111111 110011 110011',
+          '111111 110011 110011'
+        ];
+        rows.forEach((row, y) => [...row].forEach((cell, x) => {
+          if (cell === '1') r(y > 4 ? '#a48961' : '#e7d4b3', x, y, 1, 1);
+        }));
+      });
+    }
 
     // Create claws animation (0, 1, 2, 3 at 12 fps without loop)
     if (!this.anims.exists('claws_grab')) {
@@ -245,477 +265,243 @@ export class PreloadScene extends Phaser.Scene {
     }
   }
 
-  generateFarBackgroundTexture() {
+  // Paint at sprite resolution, then preserve the dimensions used by the renderer.
+  paint(key, width, height, pixel, draw, sheet) {
+    const small = document.createElement('canvas');
+    small.width = Math.ceil(width / pixel);
+    small.height = Math.ceil(height / pixel);
+    const ctx = small.getContext('2d');
+    const rect = (color, x, y, w, h) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(x, y, w, h);
+    };
+    draw(rect, small.width, small.height);
     const canvas = document.createElement('canvas');
-    canvas.width = 1280;
-    canvas.height = 720;
-    const ctx = canvas.getContext('2d');
+    canvas.width = width;
+    canvas.height = height;
+    const output = canvas.getContext('2d');
+    output.imageSmoothingEnabled = false;
+    output.drawImage(small, 0, 0, width, height);
+    if (sheet) this.textures.addSpriteSheet(key, canvas, sheet);
+    else this.textures.addCanvas(key, canvas);
+  }
 
-    // Deep night sky gradient
-    const skyGrad = ctx.createLinearGradient(0, 0, 0, 720);
-    skyGrad.addColorStop(0, '#0D1117');
-    skyGrad.addColorStop(0.5, '#1E2638');
-    skyGrad.addColorStop(0.85, '#3A4660');
-    skyGrad.addColorStop(1, '#0D1117');
-    ctx.fillStyle = skyGrad;
-    ctx.fillRect(0, 0, 1280, 720);
-
-    // Warm ambient street glow near horizon
-    const glow = ctx.createRadialGradient(640, 360, 20, 640, 360, 480);
-    glow.addColorStop(0, 'rgba(244, 162, 97, 0.28)');
-    glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 100, 1280, 500);
-
-    // Distant skyscraper silhouettes (ink outline + flat concrete fill)
-    ctx.fillStyle = '#1E2638';
-    ctx.strokeStyle = '#0D1117';
-    ctx.lineWidth = 2.5;
-
-    const buildings = [
-      { x: 30, w: 120, h: 260 },
-      { x: 170, w: 90, h: 320 },
-      { x: 280, w: 140, h: 220 },
-      { x: 440, w: 80, h: 380 },
-      { x: 540, w: 160, h: 290 },
-      { x: 720, w: 110, h: 350 },
-      { x: 850, w: 130, h: 240 },
-      { x: 1000, w: 100, h: 310 },
-      { x: 1120, w: 130, h: 230 }
-    ];
-
-    buildings.forEach(b => {
-      const topY = 360 - b.h;
-      ctx.fillRect(b.x, topY, b.w, b.h + 100);
-      ctx.strokeRect(b.x, topY, b.w, b.h + 100);
-
-      // Glowing comic windows
-      ctx.fillStyle = '#F4A261';
-      for (let r = 0; r < b.h / 30; r++) {
-        for (let c = 0; c < b.w / 25; c++) {
-          if ((r + c + b.w) % 3 === 0) {
-            ctx.fillRect(b.x + 8 + c * 20, topY + 15 + r * 25, 8, 12);
+  generateFarBackgroundTexture() {
+    this.paint(ASSET_KEYS.IMAGES.BG_FAR, 1280, 720, 5, (r, w, h) => {
+      ['#111210', '#171815', '#20211d', '#282823', '#32312b'].forEach((color, i) => {
+        r(color, 0, i * 18, w, h - i * 18);
+      });
+      for (let x = 0, i = 0; x < w; i++) {
+        const width = 10 + i * 13 % 17;
+        const roof = 30 + i * 23 % 39;
+        r('#191a16', x, roof, width, h - roof);
+        r('#2c2c25', x + 2, roof + 2, 2, 70);
+        for (let y = roof + 8; y < 90; y += 7) {
+          for (let c = 5; c < width - 3; c += 5) {
+            if ((y + c + i) % 5 < 2) r('#4b4032', x + c, y, 2, 2);
           }
         }
+        x += width + 2;
       }
-      ctx.fillStyle = '#1E2638';
+      for (let i = 0; i < 62; i++) {
+        r('#3c3b32', i * 67 % w, 69 + i * 11 % 22, 6 + i % 12, 1);
+      }
     });
-
-    this.textures.addCanvas(ASSET_KEYS.IMAGES.BG_FAR, canvas);
   }
 
   generateMidgroundTexture() {
-    const canvas = document.createElement('canvas');
-    canvas.width = 1280;
-    canvas.height = 720;
-    const ctx = canvas.getContext('2d');
-
-    // Transparent layer with side architectural facades and streetlamps
-    ctx.fillStyle = '#3A4660';
-    ctx.strokeStyle = '#0D1117';
-    ctx.lineWidth = 3;
-
-    // Left facade
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(260, 0);
-    ctx.lineTo(190, 720);
-    ctx.lineTo(0, 720);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Right facade
-    ctx.beginPath();
-    ctx.moveTo(1020, 0);
-    ctx.lineTo(1280, 0);
-    ctx.lineTo(1280, 720);
-    ctx.lineTo(1090, 720);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Warm streetlamps
-    ctx.fillStyle = '#F4A261';
-    ctx.beginPath();
-    ctx.arc(220, 280, 16, 0, Math.PI * 2);
-    ctx.arc(1060, 280, 16, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Neon signs on buildings
-    ctx.fillStyle = '#2EC4B6';
-    ctx.fillRect(40, 160, 110, 24);
-    ctx.fillStyle = '#0D1117';
-    ctx.font = 'bold 12px sans-serif';
-    ctx.fillText('ESCAPE', 62, 177);
-
-    ctx.fillStyle = '#E63946';
-    ctx.fillRect(1130, 160, 110, 24);
-    ctx.fillStyle = '#0D1117';
-    ctx.fillText('DANGER', 1152, 177);
-
-    this.textures.addCanvas(ASSET_KEYS.IMAGES.BG_MID, canvas);
+    this.paint(ASSET_KEYS.IMAGES.BG_MID, 1280, 720, 5, (r, w, h) => {
+      for (let side = 0; side < 2; side++) {
+        const block = (color, x, y, width, height) => r(color, side ? w - x - width : x, y, width, height);
+        for (let x = 0; x < 55; x += 9) {
+          const y = 4 + x;
+          block('#110e18', x, y, 9, h - y);
+          block('#39283e', x + 7, y + 2, 2, h - y);
+          for (let row = y + 8; row < h - 5; row += 14) {
+            block('#251b2b', x + 1, row, 5, 7);
+            block('#594154', x + 1, row + 6, 5, 1);
+          }
+        }
+        block('#2f2337', 17, 51, 25, 20);
+        block('#795064', 18, 52, 23, 1);
+        block('#392538', 21, 55, 13, 12);
+      }
+    });
   }
 
   generateRoadTileTexture() {
-    const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 256;
-    const ctx = canvas.getContext('2d');
-
-    // Asphalt dark base
-    ctx.fillStyle = '#0D1117';
-    ctx.fillRect(0, 0, 256, 256);
-
-    // Subtle concrete texture variation
-    ctx.fillStyle = '#1E2638';
-    for (let i = 0; i < 20; i++) {
-      const rx = (i * 37) % 256;
-      const ry = (i * 61) % 256;
-      ctx.fillRect(rx, ry, 12, 6);
-    }
-
-    // Lane division dashed lines
-    ctx.fillStyle = '#7B8FA8';
-    ctx.fillRect(80, 30, 8, 70);
-    ctx.fillRect(80, 160, 8, 70);
-    ctx.fillRect(168, 30, 8, 70);
-    ctx.fillRect(168, 160, 8, 70);
-
-    // Comic border line
-    ctx.strokeStyle = '#0D1117';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(0, 0, 256, 256);
-
-    this.textures.addCanvas(ASSET_KEYS.IMAGES.ROAD_TILE, canvas);
+    this.paint(ASSET_KEYS.IMAGES.ROAD_TILE, 256, 256, 4, (r, w, h) => {
+      r('#17121d', 0, 0, w, h);
+      for (let i = 0; i < 150; i++) r('#2b2231', i * 37 % w, i * 29 % h, 2, 1);
+    });
   }
 
-  /** Canvas at 2x the object's world size, so it stays crisp up close. */
-  createObjectCanvas(size) {
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(size.width * 2);
-    canvas.height = Math.round(size.height * 2);
-    const ctx = canvas.getContext('2d');
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = '#0D1117';
-    return { canvas, ctx, w: canvas.width, h: canvas.height };
+  paintObject(key, size, draw) {
+    this.paint(key, size.width * 2, size.height * 2, 4, draw);
+  }
+
+  generateLnxFace() {
+    this.paint('lnx_capture_face', 288, 288, 6, r => {
+      // Asymmetric chitin plates, split jaw and recessed eyes.
+      for (let y = 3; y < 47; y++) {
+        const inset = Math.round(3 + Math.abs(y - 17) * 0.29 + (y < 9 ? 9 - y : 0));
+        r('#17110f', inset, y, 48 - 2 * inset, 1);
+        r('#48312a', inset + 1, y, 4 + y % 3, 1);
+        r('#362821', 43 - inset, y, 3, 1);
+      }
+      for (let i = 0; i < 12; i++) {
+        r('#594034', 11 + Math.floor(i / 2), 6 + i, 4, 1);
+        r('#6d493a', 33 - Math.floor(i / 2), 8 + i, 3, 1);
+      }
+      for (const [x, y] of [[9, 18], [29, 16], [13, 24], [28, 23]]) {
+        r('#0a0707', x, y, 9, 5);
+        r('#8b4939', x + 2, y + 2, 5, 1);
+        r('#d7a188', x + 4, y + 2, 1, 1);
+      }
+      for (let y = 27; y < 44; y++) {
+        const spread = Math.max(2, 11 - Math.floor((y - 27) / 2));
+        r('#080606', 24 - spread, y, spread * 2, 1);
+        r('#7b5543', 23 - spread, y, 1, 1);
+        r('#6a4839', 24 + spread, y, 1, 1);
+        if (y % 3 === 0) {
+          r('#b0987a', 25 - spread, y, 2, 1);
+          r('#ae886d', 22 + spread, y + 1, 2, 1);
+        }
+      }
+    });
+  }
+
+  generateCarTexture() {
+    this.paintObject('wrecked_car', OBJECT_SIZES.CAR, (r, w, h) => {
+      r('#171614', 10, h - 20, 15, 20);
+      r('#171614', w - 25, h - 20, 15, 20);
+      for (let y = 10; y < 39; y++) {
+        const inset = Math.max(9, 27 - Math.floor((y - 10) * 0.62));
+        r('#383a34', inset, y, w - inset * 2, 1);
+        if (y > 15) r('#191e1e', inset + 4, y, w - (inset + 4) * 2, 1);
+      }
+      r('#77736a', 26, 10, w - 52, 2);
+      r('#5c6055', 9, 38, w - 18, 9);
+      r('#3f433a', 3, 47, w - 6, 22);
+      r('#6e6450', 3, 66, w - 6, 6);
+      r('#211e19', 1, 71, w - 2, 5);
+      r('#252620', 28, 52, w - 56, 12);
+      r('#985949', 9, 50, 15, 6);
+      r('#603d35', w - 25, 51, 16, 5);
+      r('#a4987d', 40, 58, 15, 4);
+      for (let i = 0; i < 12; i++) {
+        r('#302b24', 6 + i * 7 % (w - 14), 40 + i * 11 % 28, 4, 2);
+        r('#676e62', 37 + Math.floor(i / 2), 18 + i, 1, 1);
+      }
+    });
   }
 
   generateBarrierTexture() {
-    // JUMP obstacle: low, wide, red/white stripes, resting on the ground
-    const { canvas, ctx, w, h } = this.createObjectCanvas(OBJECT_SIZES.BARRIER);
-
-    // Feet
-    ctx.fillStyle = '#7B8FA8';
-    for (const x of [28, w - 58]) {
-      ctx.fillRect(x, h - 34, 30, 32);
-      ctx.strokeRect(x, h - 34, 30, 32);
-    }
-
-    // Striped board
-    const boardY = 14;
-    const boardH = h - 40;
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(4, boardY, w - 8, boardH);
-    ctx.clip();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(4, boardY, w - 8, boardH);
-    ctx.fillStyle = '#E63946';
-    for (let x = -20; x < w + boardH; x += 70) {
-      ctx.beginPath();
-      ctx.moveTo(x, boardY);
-      ctx.lineTo(x + 36, boardY);
-      ctx.lineTo(x + 36 - boardH * 0.6, boardY + boardH);
-      ctx.lineTo(x - boardH * 0.6, boardY + boardH);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.restore();
-    ctx.lineWidth = 5;
-    ctx.strokeRect(4, boardY, w - 8, boardH);
-
-    // Warning lights
-    ctx.lineWidth = 3;
-    ctx.fillStyle = '#E63946';
-    for (const x of [30, w - 30]) {
-      ctx.beginPath();
-      ctx.arc(x, 13, 11, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-
-    this.textures.addCanvas(ASSET_KEYS.IMAGES.OBS_JUMP, canvas);
+    this.paintObject(ASSET_KEYS.IMAGES.OBS_JUMP, OBJECT_SIZES.BARRIER, (r, w, h) => {
+      r('#17140f', 1, 4, w - 2, h - 5);
+      r('#73634a', 2, 5, w - 4, 4);
+      r('#9a815d', 2, 9, w - 4, 9);
+      for (let x = 5; x < w - 12; x += 14) {
+        for (let y = 0; y < 9; y++) r('#41382c', x + y, 9 + y, 6, 1);
+        r('#6b4b36', x + 3, 15, 4, 3);
+      }
+      r('#52504a', 7, 18, 7, h - 18);
+      r('#52504a', w - 14, 18, 7, h - 18);
+    });
   }
 
   generateFoodStandTexture() {
-    // DUCK obstacle: solid from the top down to the clearance line, open below
-    const { canvas, ctx, w, h } = this.createObjectCanvas(OBJECT_SIZES.STAND);
-    const openY = h - Math.round(OBJECT_SIZES.STAND.clearance * 2);
-
-    // Thin posts on the very edges of the lane
-    ctx.fillStyle = '#7B8FA8';
-    for (const x of [2, w - 14]) {
-      ctx.fillRect(x, 40, 12, h - 42);
-      ctx.strokeRect(x, 40, 12, h - 42);
-    }
-
-    // Luminous sign on top
-    ctx.shadowColor = '#2EC4B6';
-    ctx.shadowBlur = 16;
-    ctx.fillStyle = '#2EC4B6';
-    ctx.fillRect(50, 6, w - 100, 48);
-    ctx.shadowBlur = 0;
-    ctx.strokeRect(50, 6, w - 100, 48);
-    ctx.fillStyle = '#0D1117';
-    ctx.font = '900 28px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('NOODLE BAR', w / 2, 31);
-
-    // Awning: orange / red stripes
-    const awningY = 58;
-    const awningH = openY - awningY - 46;
-    const stripeW = (w - 4) / 8;
-    for (let i = 0; i < 8; i++) {
-      ctx.fillStyle = i % 2 === 0 ? '#F4A261' : '#E63946';
-      ctx.fillRect(2 + i * stripeW, awningY, stripeW, awningH);
-    }
-    ctx.strokeRect(2, awningY, w - 4, awningH);
-
-    // Hanging band with arrows pointing at the free space below
-    const bandY = awningY + awningH;
-    ctx.fillStyle = '#0D1117';
-    ctx.fillRect(2, bandY, w - 4, openY - bandY);
-    ctx.fillStyle = '#F4A261';
-    ctx.font = '900 22px sans-serif';
-    ctx.fillText('AGÁCHATE', w / 2, bandY + 23);
-    for (const cx of [60, w - 60]) {
-      ctx.beginPath();
-      ctx.moveTo(cx - 26, bandY + 10);
-      ctx.lineTo(cx + 26, bandY + 10);
-      ctx.lineTo(cx, bandY + 38);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // Bright lower edge: marks exactly where the clearance begins
-    ctx.fillStyle = '#F4A261';
-    ctx.fillRect(2, openY - 6, w - 4, 6);
-
-    this.textures.addCanvas(ASSET_KEYS.IMAGES.OBS_DUCK, canvas);
+    this.paintObject(ASSET_KEYS.IMAGES.OBS_DUCK, OBJECT_SIZES.STAND, (r, w, h) => {
+      for (const x of [2, w - 8]) {
+        r('#302b24', x, 16, 6, h - 16);
+        r('#6b5d49', x + 1, 22, 2, h - 24);
+      }
+      r('#312720', 0, 7, w, 32);
+      r('#745448', 0, 16, w, 20);
+      for (let x = 0; x < w; x += 12) {
+        r('#50423a', x, 16, 6, 20);
+        r('#3a2f28', x + 2, 29, 2, 5);
+      }
+      r('#a48f70', 2, 35, w - 4, 2);
+      for (const shift of [-10, 8]) {
+        for (let i = 0; i < 6; i++) r('#d0bda1', w / 2 + shift - i, 21 + i, i * 2 + 1, 1);
+      }
+    });
   }
 
   generateShortcutTexture() {
-    // Vertical neon frame spanning exactly one lane, see-through inside
-    const { canvas, ctx, w, h } = this.createObjectCanvas(OBJECT_SIZES.SHORTCUT);
-
-    ctx.fillStyle = 'rgba(46, 196, 182, 0.16)';
-    ctx.fillRect(18, 18, w - 36, h - 18);
-
-    ctx.shadowColor = '#2EC4B6';
-    ctx.shadowBlur = 22;
-    ctx.strokeStyle = '#2EC4B6';
-    ctx.lineWidth = 16;
-    ctx.beginPath();
-    ctx.moveTo(18, h);
-    ctx.lineTo(18, 18);
-    ctx.lineTo(w - 18, 18);
-    ctx.lineTo(w - 18, h);
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-
-    // Upward chevrons
-    ctx.lineWidth = 14;
-    for (const y of [150, 205, 260]) {
-      ctx.beginPath();
-      ctx.moveTo(w / 2 - 50, y);
-      ctx.lineTo(w / 2, y - 40);
-      ctx.lineTo(w / 2 + 50, y);
-      ctx.stroke();
-    }
-
-    ctx.fillStyle = '#2EC4B6';
-    ctx.font = '900 38px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('ATAJO', w / 2, 76);
-
-    this.textures.addCanvas(ASSET_KEYS.IMAGES.SHORTCUT, canvas);
+    this.paintObject(ASSET_KEYS.IMAGES.SHORTCUT, OBJECT_SIZES.SHORTCUT, (r, w, h) => {
+      r('#272b2a', 5, 8, 9, h - 8);
+      r('#272b2a', w - 14, 8, 9, h - 8);
+      r('#3a413f', 9, 4, w - 18, 10);
+      r('#80938f', 7, 10, 2, h - 10);
+      r('#80938f', w - 9, 10, 2, h - 10);
+      r('#9caaa0', 9, 6, w - 18, 3);
+      const cx = Math.floor(w / 2);
+      for (const top of [28, 38]) {
+        for (let i = 0; i < 12; i++) r('#b0b9aa', cx - i, top + i, i * 2 + 1, 2);
+        for (let i = 0; i < 9; i++) r('#252d2c', cx - i, top + 4 + i, i * 2 + 1, 1);
+      }
+    });
   }
 
   generateHealingItemTexture() {
-    // Bright green sphere with a medical cross
-    const { canvas, ctx, w, h } = this.createObjectCanvas(OBJECT_SIZES.ITEM);
-    const cx = w / 2;
-    const cy = h / 2;
-
-    ctx.shadowColor = '#52B788';
-    ctx.shadowBlur = 20;
-    ctx.fillStyle = '#52B788';
-    ctx.beginPath();
-    ctx.arc(cx, cy, 42, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.shadowBlur = 0;
-    ctx.stroke();
-
-    // Highlight
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
-    ctx.beginPath();
-    ctx.arc(cx - 16, cy - 18, 11, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Cross
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(cx - 24, cy - 8, 48, 16);
-    ctx.fillRect(cx - 8, cy - 24, 16, 48);
-
-    this.textures.addCanvas(ASSET_KEYS.IMAGES.ITEM_HEAL, canvas);
+    this.paintObject(ASSET_KEYS.IMAGES.ITEM_HEAL, OBJECT_SIZES.ITEM, r => {
+      r('#232820', 4, 7, 22, 20);
+      r('#777e63', 6, 8, 18, 16);
+      r('#989a80', 10, 4, 10, 4);
+      r('#cdc6ac', 13, 10, 4, 12);
+      r('#cdc6ac', 9, 14, 12, 4);
+    });
   }
 
   generateClawsSheetTexture() {
-    // 1280 x 720 with 4 frames (each 320 x 720)
-    const canvas = document.createElement('canvas');
-    canvas.width = 1280;
-    canvas.height = 720;
-    const ctx = canvas.getContext('2d');
-
-    const frameWidth = 320;
-    const frameHeight = 720;
-
-    // Helper to draw a menacing stylized comic claw
-    const drawClawArm = (originX, originY, tipX, tipY, width, redGlow) => {
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = redGlow ? '#E63946' : '#0D1117';
-      ctx.fillStyle = '#0D1117';
-
-      ctx.beginPath();
-      ctx.moveTo(originX, originY);
-      ctx.quadraticCurveTo(
-        (originX + tipX) / 2 + 30,
-        (originY + tipY) / 2 - 20,
-        tipX, tipY
-      );
-      ctx.quadraticCurveTo(
-        (originX + tipX) / 2 - 30,
-        (originY + tipY) / 2 + 40,
-        originX, originY + width
-      );
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Sharp glowing red tip
-      ctx.fillStyle = '#E63946';
-      ctx.beginPath();
-      ctx.arc(tipX, tipY, 8, 0, Math.PI * 2);
-      ctx.fill();
-    };
-
-    // Frame 0: Claws just entering view from left & right borders
-    const f0 = 0 * frameWidth;
-    drawClawArm(f0 - 20, 180, f0 + 60, 240, 90, false);
-    drawClawArm(f0 - 20, 380, f0 + 75, 420, 90, false);
-    drawClawArm(f0 + frameWidth + 20, 200, f0 + frameWidth - 65, 250, 90, false);
-    drawClawArm(f0 + frameWidth + 20, 400, f0 + frameWidth - 75, 430, 90, false);
-
-    // Frame 1: Claws closing in towards center
-    const f1 = 1 * frameWidth;
-    drawClawArm(f1 - 20, 160, f1 + 110, 230, 100, true);
-    drawClawArm(f1 - 20, 360, f1 + 125, 410, 100, true);
-    drawClawArm(f1 + frameWidth + 20, 180, f1 + frameWidth - 115, 240, 100, true);
-    drawClawArm(f1 + frameWidth + 20, 380, f1 + frameWidth - 125, 420, 100, true);
-
-    // Frame 2: Claws reaching across screen, menacing hooks
-    const f2 = 2 * frameWidth;
-    drawClawArm(f2 - 10, 140, f2 + 155, 250, 110, true);
-    drawClawArm(f2 - 10, 340, f2 + 165, 430, 110, true);
-    drawClawArm(f2 + frameWidth + 10, 150, f2 + frameWidth - 155, 260, 110, true);
-    drawClawArm(f2 + frameWidth + 10, 350, f2 + frameWidth - 165, 440, 110, true);
-
-    // Frame 3: Massive claws fully grasping and closing the viewpoint
-    const f3 = 3 * frameWidth;
-    // Dark shadowy background overlay
-    ctx.fillStyle = 'rgba(13, 17, 23, 0.7)';
-    ctx.fillRect(f3, 0, frameWidth, frameHeight);
-
-    drawClawArm(f3 - 10, 110, f3 + 210, 290, 130, true);
-    drawClawArm(f3 - 10, 320, f3 + 220, 460, 130, true);
-    drawClawArm(f3 + frameWidth + 10, 120, f3 + 100, 280, 130, true);
-    drawClawArm(f3 + frameWidth + 10, 330, f3 + 90, 470, 130, true);
-
-    // Register as spritesheet with 320x720 frames
-    this.textures.addSpriteSheet(ASSET_KEYS.SHEETS.CLAWS, canvas, {
-      frameWidth: 320,
-      frameHeight: 720
-    });
+    this.paint(ASSET_KEYS.SHEETS.CLAWS, 1280, 720, 5, (r, w, h) => {
+      const frame = w / 4;
+      for (let f = 0; f < 4; f++) {
+        const edge = frame * f;
+        const palm = 6 + f * 5;
+        for (let y = 0; y < h; y++) {
+          const width = palm + Math.floor(6 * Math.sin(Math.PI * y / h));
+          r('#2b211b', edge, y, width, 1);
+          const ridge = Math.floor(width * 0.55 + Math.sin(y * 0.12) * 2);
+          r('#3a2a21', edge, y, Math.max(1, ridge), 1);
+          r('#584032', edge + Math.max(0, ridge - 2), y, 2, 1);
+          r('#453329', edge + width - 2, y, 2, 1);
+        }
+        for (let finger = 0; finger < 4; finger++) {
+          const length = Math.min(frame, palm + 15 + f * 8 + (finger % 3) * 5);
+          for (let x = 0; x < length; x++) {
+            const reach = x / length;
+            const y = Math.floor(8 + finger * 34 + (finger < 2 ? 1 : -1) * reach ** 2 * 15);
+            const thick = Math.max(2, Math.ceil((1 - reach) * 25));
+            const px = edge + x;
+            r('#201711', px, y, 1, thick);
+            r(reach > 0.82 ? '#987058' : '#644b39', px, y, 1, Math.min(thick, 2));
+            if (thick > 7) {
+              const ridge = Math.floor(thick * 0.42 + Math.sin(x * 0.22 + finger) * 2);
+              r('#3e2c23', px, y + ridge, 1, 3);
+            }
+          }
+        }
+      }
+    }, { frameWidth: 320, frameHeight: 720 });
   }
 
   generateHudIconsTexture() {
-    // 192 x 64 with 3 frames (each 64 x 64)
-    const canvas = document.createElement('canvas');
-    canvas.width = 192;
-    canvas.height = 64;
-    const ctx = canvas.getContext('2d');
-
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = '#0D1117';
-
-    // Frame 0: Green Heart (#52B788)
-    ctx.save();
-    ctx.fillStyle = '#52B788';
-    ctx.beginPath();
-    const hx = 32, hy = 34;
-    ctx.moveTo(hx, hy);
-    ctx.bezierCurveTo(hx, hy - 14, hx - 22, hy - 14, hx - 22, hy + 6);
-    ctx.bezierCurveTo(hx - 22, hy + 18, hx, hy + 26, hx, hy + 30);
-    ctx.bezierCurveTo(hx, hy + 26, hx + 22, hy + 18, hx + 22, hy + 6);
-    ctx.bezierCurveTo(hx + 22, hy - 14, hx, hy - 14, hx, hy);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-
-    // Frame 1: Red Warning Exclamation (#E63946)
-    ctx.save();
-    const exX = 64 + 32;
-    // Triangle sign
-    ctx.fillStyle = '#E63946';
-    ctx.beginPath();
-    ctx.moveTo(exX, 10);
-    ctx.lineTo(exX + 26, 54);
-    ctx.lineTo(exX - 26, 54);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Inner exclamation point
-    ctx.fillStyle = '#0D1117';
-    ctx.fillRect(exX - 3, 24, 6, 16);
-    ctx.beginPath();
-    ctx.arc(exX, 46, 3.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    // Frame 2: Cyan Speed Lightning Bolt (#2EC4B6)
-    ctx.save();
-    const bx = 128 + 32;
-    ctx.fillStyle = '#2EC4B6';
-    ctx.beginPath();
-    ctx.moveTo(bx + 4, 8);
-    ctx.lineTo(bx - 16, 32);
-    ctx.lineTo(bx - 2, 32);
-    ctx.lineTo(bx - 8, 56);
-    ctx.lineTo(bx + 16, 26);
-    ctx.lineTo(bx + 2, 26);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-
-    this.textures.addSpriteSheet(ASSET_KEYS.SHEETS.HUD_ICONS, canvas, {
-      frameWidth: 64,
-      frameHeight: 64
-    });
+    const icons = [
+      ['0110110','1111111','1111111','0111110','0011100','0001000'],
+      ['0001000','0011100','0110110','1110111','1111111','1110111'],
+      ['0001100','0011000','0111110','0011100','0011000','0110000']
+    ];
+    this.paint(ASSET_KEYS.SHEETS.HUD_ICONS, 192, 64, 4, r => {
+      icons.forEach((rows, i) => rows.forEach((row, y) => {
+        [...row].forEach((cell, x) => {
+          if (cell !== '1') return;
+          const color = i === 0 ? (y < 2 ? '#a56159' : '#783733') : ['#9a6855', '#b5ae8f'][i - 1];
+          r(color, i * 16 + 1 + x * 2, 2 + y * 2, 2, 2);
+        });
+      }));
+    }, { frameWidth: 64, frameHeight: 64 });
   }
 }

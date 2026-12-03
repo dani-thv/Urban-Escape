@@ -9,10 +9,14 @@ import { settings } from '../config/Settings.js';
 import { PerspectiveEngine } from './PerspectiveEngine.js';
 import { BackgroundUFO } from '../entities/BackgroundUFO.js';
 
-const BUILDINGS_PER_SIDE = 5;
-const BUILDING_SPACING = (GAME_CONSTANTS.Z_MAX - GAME_CONSTANTS.Z_MIN) / BUILDINGS_PER_SIDE;
-const BUILDING_LANE = 2.5;   // Beyond the sidewalk (road + curb end at 1.97 lanes)
-const BUILDING_DEPTH = 120;  // World Z length of each facade
+const VISIBLE_BUILDING_SPANS = 5;
+// Keep one spare segment so the near wall remains until its far edge passes.
+const BUILDINGS_PER_SIDE = VISIBLE_BUILDING_SPANS + 1;
+const BUILDING_SPACING = (GAME_CONSTANTS.Z_MAX - GAME_CONSTANTS.Z_MIN) / VISIBLE_BUILDING_SPANS;
+const BUILDING_LANE = GAME_CONSTANTS.SIDEWALK_EDGE_LANE;
+const BUILDING_DEPTH = BUILDING_SPACING + 2;
+const FOG_KEY = 'street_fog';
+const FACADE_COLORS = [0x211f1a, 0x29251f, 0x1c201e];
 const ASH_TEXTURE = 'fx_ash_dots';
 const WINDOW_ROWS = [0.35, 0.65];
 const WINDOW_COLS = [0.3, 0.7];
@@ -55,16 +59,34 @@ export class BackgroundEffects {
 
     // Between the far (1) and mid (2) background layers
     this.ufo = new BackgroundUFO(scene);
-    this.nextUfoTimer = Phaser.Math.FloatBetween(3, 6);
+    this.nextUfoTimer = Phaser.Math.FloatBetween(18, 32);
+    this.fogTimer = Phaser.Math.FloatBetween(3, 7);
+    this.fogAge = 0;
+    if (!scene.textures.exists(FOG_KEY)) {
+      const texture = scene.textures.createCanvas(FOG_KEY, 160, 40);
+      const ctx = texture.context;
+      ctx.scale(1, 0.25);
+      ctx.translate(0, 60);
+      const flattened = ctx.createRadialGradient(80, 20, 1, 80, 20, 78);
+      flattened.addColorStop(0, 'rgba(152,151,132,0.65)');
+      flattened.addColorStop(1, 'rgba(152,151,132,0)');
+      ctx.fillStyle = flattened;
+      ctx.fillRect(0, -60, 160, 160);
+      ctx.resetTransform();
+      texture.refresh();
+    }
+    this.fog = scene.add.image(0, 0, FOG_KEY).setDepth(1400).setVisible(false);
 
     // Above the road (3), below gameplay objects (10+)
     this.buildingGraphics = scene.add.graphics().setDepth(4);
     this.speedGraphics = scene.add.graphics().setDepth(1501);
 
+    this.facadePoints = Array.from({ length: 4 }, () => ({}));
+    this.lampPoints = [{}, {}];
     this.buildings = [];
     for (const side of [-1, 1]) {
       for (let i = 0; i < BUILDINGS_PER_SIDE; i++) {
-        const z = GAME_CONSTANTS.Z_MIN + (i + 1) * BUILDING_SPACING;
+        const z = GAME_CONSTANTS.Z_MIN + i * BUILDING_SPACING;
         this.buildings.push(this.randomizeBuilding({ side, z }));
       }
     }
@@ -99,8 +121,12 @@ export class BackgroundEffects {
   }
 
   randomizeBuilding(building) {
-    building.height = Phaser.Math.Between(180, 340);
-    building.hasAlien = Math.random() < 0.28;
+    building.height = Phaser.Math.Between(235, 440);
+    building.facade = Phaser.Math.Between(0, 2);
+    building.hasLamp = building.facade !== 1;
+    building.hasAlien = Math.random() < 0.4;
+    building.hasRoofWatcher = Math.random() < 0.26;
+    building.watchedWindow = Phaser.Math.Between(0, WINDOW_COLS.length - 1);
     building.blink = Math.random() * 10;
     return building;
   }
@@ -113,6 +139,7 @@ export class BackgroundEffects {
   update(deltaSeconds, chaseSystem, playerState) {
     this.time += deltaSeconds;
     this.updateUfo(deltaSeconds);
+    this.updateFog(deltaSeconds);
     this.updateBuildings(deltaSeconds, chaseSystem.playerSpeed, playerState);
     this.updateAshes(deltaSeconds, chaseSystem.playerSpeed);
     if (this.enableSpeedLines) {
@@ -129,22 +156,43 @@ export class BackgroundEffects {
       this.nextUfoTimer -= deltaSeconds;
       if (this.nextUfoTimer <= 0) {
         this.ufo.launch();
-        this.nextUfoTimer = Phaser.Math.FloatBetween(8, 15);
+        this.nextUfoTimer = Phaser.Math.FloatBetween(25, 48);
       }
     }
     this.ufo.update(deltaSeconds);
   }
 
+  updateFog(delta) {
+    if (!this.fog.visible) {
+      this.fogTimer -= delta;
+      if (this.fogTimer > 0) return;
+      this.fogAge = 0;
+      this.fogDuration = Phaser.Math.FloatBetween(5, 9);
+      this.fogDirection = Math.random() < 0.5 ? -1 : 1;
+      this.fogY = Phaser.Math.FloatBetween(0.53, 0.73);
+      this.fog.setVisible(true);
+    }
+    this.fogAge += delta;
+    const progress = Math.min(1, this.fogAge / this.fogDuration);
+    this.fog.setPosition(VIEW.cx + VIEW.width * (progress - 0.5) * this.fogDirection, VIEW.height * this.fogY)
+      .setDisplaySize(VIEW.width * 1.4, VIEW.height * 0.35)
+      .setAlpha(Math.sin(progress * Math.PI) * (settings.get('quality') === 'low' ? 0.23 : 0.42));
+    if (progress === 1) {
+      this.fog.setVisible(false);
+      this.fogTimer = Phaser.Math.FloatBetween(6, 16);
+    }
+  }
+
   updateBuildings(deltaSeconds, playerSpeed, playerState) {
-    const { Z_MIN, Z_MAX } = GAME_CONSTANTS;
+    const { Z_MIN } = GAME_CONSTANTS;
     const g = this.buildingGraphics;
     g.clear();
 
     let recycled = false;
     for (const b of this.buildings) {
       b.z -= playerSpeed * deltaSeconds;
-      if (b.z < Z_MIN) {
-        b.z += Z_MAX - Z_MIN;
+      if (b.z + BUILDING_SPACING <= Z_MIN) {
+        b.z += BUILDINGS_PER_SIDE * BUILDING_SPACING;
         this.randomizeBuilding(b);
         recycled = true;
       }
@@ -162,14 +210,14 @@ export class BackgroundEffects {
     const ground = GAME_CONSTANTS.BASE_WORLD_Y;
     const lane = b.side * BUILDING_LANE;
     const zFar = Math.min(GAME_CONSTANTS.Z_MAX, b.z + BUILDING_DEPTH);
-    const zNear = Math.max(GAME_CONSTANTS.Z_MIN * 3, b.z);
+    const zNear = Math.max(GAME_CONSTANTS.Z_MIN, b.z);
     if (zFar <= zNear) return;
 
-    const project = (y, z) => PerspectiveEngine.project(lane, y, z, playerX, cameraY);
-    const baseNear = project(ground, zNear);
-    const baseFar = project(ground, zFar);
-    const roofNear = project(ground - b.height, zNear);
-    const roofFar = project(ground - b.height, zFar);
+    const points = this.facadePoints;
+    const [baseNear, roofNear, roofFar, baseFar] = points;
+    const project = PerspectiveEngine.project;
+    project(lane, ground, zNear, playerX, cameraY, baseNear);
+    project(lane, ground, zFar, playerX, cameraY, baseFar);
 
     // Skip facades completely outside the screen
     const minX = Math.min(baseNear.x, baseFar.x);
@@ -177,51 +225,118 @@ export class BackgroundEffects {
     if (maxX < 0 || minX > VIEW.width) return;
 
     // Facade facing the street
-    const points = [baseNear, roofNear, roofFar, baseFar];
-    g.fillStyle(COLORS.NIGHT_BLUE, 1);
+    project(lane, ground - b.height, zNear, playerX, cameraY, roofNear);
+    project(lane, ground - b.height, zFar, playerX, cameraY, roofFar);
+    g.fillStyle(FACADE_COLORS[b.facade], 1);
     g.fillPoints(points, true);
     g.lineStyle(2, COLORS.ASPHALT_BLACK, 1);
     g.strokePoints(points, true);
 
-    // Two rows of lit windows
+    const middleZ = (zNear + zFar) / 2;
+    if (b.facade === 1) this.drawNeonSign(g, b, PerspectiveEngine.projectTemp(lane, ground - b.height * 0.38, middleZ, playerX, cameraY));
+    if (b.hasLamp) this.drawStreetlamp(g, b, middleZ, playerX, cameraY);
+    const peek = (this.time + b.blink) % 5.8;
+    if (b.hasRoofWatcher && peek > 3.1 && peek < 4.8) {
+      const roof = PerspectiveEngine.projectTemp(lane, ground - b.height, middleZ, playerX, cameraY);
+      this.drawRoofWatcher(g, roof, peek);
+    }
+
     if (quality.windows) {
-      g.fillStyle(COLORS.WARM_ORANGE, 0.55);
       for (const row of WINDOW_ROWS) {
-        const rowY = ground - b.height * row;
-        for (const t of WINDOW_COLS) {
-          const p = PerspectiveEngine.projectTemp(lane, rowY, zNear + (zFar - zNear) * t, playerX, cameraY);
-          const size = Math.min(26 * VIEW.zoom, 18 * p.scale);
-          g.fillRect(p.x - size / 2, p.y - size / 2, size * 0.7, size);
+        for (let col = 0; col < WINDOW_COLS.length; col++) {
+          const z = zNear + (zFar - zNear) * WINDOW_COLS[col];
+          const p = PerspectiveEngine.projectTemp(lane, ground - b.height * row, z, playerX, cameraY);
+          const watches = b.hasAlien && row === WINDOW_ROWS[0] && col === b.watchedWindow;
+          this.drawWindow(g, b, p, watches, playerX);
         }
       }
     }
+  }
 
-    if (b.hasAlien && quality.aliens) {
-      this.drawAlien(g, b, project(ground - b.height, (zNear + zFar) / 2));
+  drawRoofWatcher(g, roof, time) {
+    const px = Math.max(1, Math.round(Math.min(5 * VIEW.zoom, roof.scale * 4)));
+    const rise = Math.min(1, (time - 3.1) * 3, (4.8 - time) * 3);
+    const height = Math.round(10 * rise);
+    if (height < 1) return;
+    const x = Math.round(roof.x);
+    const y = Math.round(roof.y) - height * px;
+    g.fillStyle(0x080807, 1);
+    g.fillRect(x - 2 * px, y, 4 * px, px);
+    if (height > 1) g.fillRect(x - 3 * px, y + px, 6 * px, (height - 1) * px);
+    if (height > 7) {
+      g.fillRect(x - 5 * px, y + 7 * px, 10 * px, (height - 7) * px);
+      g.fillStyle(0xa44a40, 0.95);
+      g.fillRect(x - 2 * px, y + 3 * px, px, px);
+      g.fillRect(x + px, y + 3 * px, px, px);
     }
   }
 
-  /** Head peeking over the roof edge with glowing red eyes. */
-  drawAlien(g, b, roof) {
-    const s = Math.min(3.5 * VIEW.zoom, roof.scale);
-    const r = 22 * s;
+  drawWindow(g, building, point, watches, playerX) {
+    const unit = Math.max(1, Math.round(Math.min(5 * VIEW.zoom, 3.8 * point.scale)));
+    const x = Math.round(point.x) - unit * 4;
+    const y = Math.round(point.y) - unit * 4;
+    g.fillStyle(0x453a30, 0.8);
+    g.fillRect(x, y, unit * 8, unit * 9);
+    g.fillStyle(0x0d0d0c, 1);
+    g.fillRect(x + unit, y + unit, unit * 6, unit * 7);
 
-    g.fillStyle(COLORS.ASPHALT_BLACK, 1);
-    g.fillEllipse(roof.x, roof.y - r * 0.5, r * 1.6, r * 1.9);
-
-    // Fingers gripping the edge
-    for (const offset of [-1.1, -0.9, 0.9, 1.1]) {
-      g.fillRect(roof.x + offset * r - r * 0.07, roof.y - r * 0.2, r * 0.14, r * 0.55);
+    if (watches) {
+      const closed = settings.get('flashes') && (this.time + building.blink) % 3.8 < 0.18;
+      if (!closed) {
+        const gaze = Math.round(Phaser.Math.Clamp(playerX / GAME_CONSTANTS.LANE_WIDTH, -1, 1) * unit * 0.5);
+        g.fillStyle(0xbba17d, 0.83);
+        g.fillRect(x + 2 * unit + gaze, y + 4 * unit, unit, unit);
+        g.fillRect(x + 5 * unit + gaze, y + 4 * unit, unit, unit);
+      }
+    } else if (building.facade === 2) {
+      g.fillStyle(0x50453a, 1);
+      g.fillRect(x + unit, y + 3 * unit, 6 * unit, unit);
+      g.fillRect(x + unit, y + 5 * unit, 6 * unit, unit);
+    } else {
+      g.fillStyle(0x2b2721, 1);
+      g.fillRect(x + 4 * unit, y + unit, unit, unit * 7);
     }
+  }
 
-    // Blink from time to time
-    if ((this.time + b.blink) % 3.2 > 0.15) {
-      g.fillStyle(COLORS.ALARM_RED, 0.3);
-      g.fillCircle(roof.x - r * 0.32, roof.y - r * 0.65, r * 0.3);
-      g.fillCircle(roof.x + r * 0.32, roof.y - r * 0.65, r * 0.3);
-      g.fillStyle(COLORS.ALARM_RED, 1);
-      g.fillEllipse(roof.x - r * 0.32, roof.y - r * 0.65, r * 0.36, r * 0.2);
-      g.fillEllipse(roof.x + r * 0.32, roof.y - r * 0.65, r * 0.36, r * 0.2);
+  drawStreetlamp(g, building, z, playerX, cameraY) {
+    const lane = building.side * 2.07;
+    const ground = GAME_CONSTANTS.BASE_WORLD_Y;
+    const foot = PerspectiveEngine.project(lane, ground, z, playerX, cameraY, this.lampPoints[0]);
+    const top = PerspectiveEngine.project(lane, ground - 215, z, playerX, cameraY, this.lampPoints[1]);
+    const unit = Math.max(1, Math.round(3 * top.scale));
+    if (top.x < -unit * 24 || top.x > VIEW.width + unit * 24) return;
+    const x = Math.round(top.x);
+    const y = Math.round(top.y);
+    const head = x - building.side * unit * 7;
+    const dim = settings.get('flashes') && (this.time + building.blink) % 7.7 < 0.28;
+
+    g.fillStyle(0x171613, 1);
+    g.fillRect(x - unit, y, unit * 2, Math.max(0, foot.y - y));
+    g.fillRect(Math.min(x, head), y, Math.abs(x - head) + unit, unit * 2);
+    g.fillStyle(0x806544, 1);
+    g.fillRect(head - unit * 2, y + unit, unit * 4, unit * 2);
+    if (!dim) {
+      g.fillStyle(0xcb9758, 0.09);
+      g.fillTriangle(head, y + unit * 2, head - unit * 15, foot.y, head + unit * 15, foot.y);
+      g.fillStyle(0xd1a66b, 0.85);
+      g.fillRect(head - unit, y + unit * 2, unit * 2, unit);
+    }
+  }
+
+  drawNeonSign(g, building, anchor) {
+    const unit = Math.max(1, Math.round(Math.min(5 * VIEW.zoom, 3 * anchor.scale)));
+    const x = Math.round(anchor.x) - 7 * unit;
+    const y = Math.round(anchor.y);
+    const phase = (this.time + building.blink) % 5.7;
+    const lit = !settings.get('flashes') || phase > 0.22;
+    const color = building.side < 0 ? 0x9a4d3c : 0x6b867b;
+    g.fillStyle(COLORS.ASPHALT_BLACK, 1);
+    g.fillRect(x, y, 14 * unit, 7 * unit);
+    g.fillStyle(color, lit ? 0.67 : 0.14);
+    g.fillRect(x + unit, y + unit, 12 * unit, unit);
+    g.fillRect(x + unit, y + 5 * unit, 12 * unit, unit);
+    for (const offset of [3, 6, 9]) {
+      g.fillRect(x + offset * unit, y + 3 * unit, 2 * unit, unit);
     }
   }
 
@@ -254,7 +369,7 @@ export class BackgroundEffects {
     g.clear();
     if (this.speedIntensity < 0.03) return;
 
-    const color = chaseSystem.shortcutTimer > 0 ? COLORS.NEON_CYAN : COLORS.METALLIC_GRAY;
+    const color = chaseSystem.shortcutTimer > 0 ? 0x9ba89f : 0x89857b;
     const count = Math.ceil(settings.quality.speedLines * this.speedIntensity);
     const aspect = height / width;
     for (let i = 0; i < count; i++) {

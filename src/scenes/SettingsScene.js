@@ -1,20 +1,11 @@
 import Phaser from 'phaser';
-import { COLORS } from '../config/GameConfig.js';
 import { settings, QUALITY_LABELS } from '../config/Settings.js';
 import { AudioManager } from '../systems/AudioManager.js';
 import {
-  FONT, bindResize, createBackdrop, createComicButton, createOptionRow, drawPanel, titleText, MenuNavigator
+  FONT, MENU_TONES, bindResize, createBackdrop, createComicButton, createOptionRow, drawPanel, titleText, MenuNavigator
 } from '../ui/UiKit.js';
 
 const QUALITY_ORDER = ['low', 'medium', 'high'];
-const HAND_SENSITIVITY = [
-  { value: 0.18, label: 'BAJA' },
-  { value: 0.14, label: 'MEDIA' },
-  { value: 0.10, label: 'ALTA' }
-];
-const HAND_RATES = [15, 20, 30];
-const HAND_DELEGATES = ['CPU', 'GPU'];
-
 const PANEL_W = 720;
 const ROW_GAP = 54;
 
@@ -57,7 +48,7 @@ export class SettingsScene extends Phaser.Scene {
     const rowDefs = [
       { section: 'AUDIO' },
       volumeRow('Volumen general', 'masterVolume'),
-      volumeRow('Música / gruñido', 'musicVolume'),
+      volumeRow('Música', 'musicVolume'),
       volumeRow('Efectos de sonido', 'sfxVolume'),
       { section: 'GRÁFICOS Y PANTALLA' },
       {
@@ -66,38 +57,13 @@ export class SettingsScene extends Phaser.Scene {
         onChange: (dir) => settings.set('quality', cycle(QUALITY_ORDER, settings.get('quality'), dir))
       },
       toggleRow('Temblor de cámara', 'screenShake'),
-      toggleRow('Destellos de color', 'flashes'),
+      toggleRow('Destellos y luces', 'flashes'),
       toggleRow('Mostrar FPS', 'showFps'),
       {
         label: 'Pantalla completa',
         getText: () => yesNo(this.scale.isFullscreen),
         onChange: () => this.scale.toggleFullscreen()
       },
-      { section: 'CONTROL POR CÁMARA (MANO)' },
-      {
-        label: 'Frecuencia de detección',
-        getText: () => `${settings.get('handRateHz')} Hz`,
-        onChange: (dir) => settings.set('handRateHz', cycle(HAND_RATES, settings.get('handRateHz'), dir))
-      },
-      {
-        // CPU runs in its own thread without touching the GPU the game uses
-        label: 'Procesador de la cámara',
-        getText: () => (settings.get('handDelegate') === 'GPU' ? 'GPU' : 'CPU (recom.)'),
-        onChange: (dir) => settings.set('handDelegate', cycle(HAND_DELEGATES, settings.get('handDelegate'), dir))
-      },
-      {
-        label: 'Sensibilidad vertical',
-        getText: () => {
-          const current = settings.get('handSensitivity');
-          const match = HAND_SENSITIVITY.find(s => Math.abs(s.value - current) < 0.001);
-          return match ? match.label : 'MEDIA';
-        },
-        onChange: (dir) => {
-          const values = HAND_SENSITIVITY.map(s => s.value);
-          const current = values.find(v => Math.abs(v - settings.get('handSensitivity')) < 0.001) ?? 0.14;
-          settings.set('handSensitivity', cycle(values, current, dir));
-        }
-      }
     ];
 
     const items = [];
@@ -109,9 +75,9 @@ export class SettingsScene extends Phaser.Scene {
       if (def.section) {
         y += 12;
         content.push(this.add.text(-PANEL_W / 2 + 50, y, def.section, {
-          fontFamily: FONT, fontSize: '14px', fontStyle: '900', color: COLORS.STR.WARM_ORANGE
+          fontFamily: FONT, fontSize: '14px', fontStyle: '900', color: MENU_TONES.STR.AMBER
         }).setOrigin(0, 0.5));
-        y += 30;
+        y += 38;
         continue;
       }
       const row = createOptionRow(this, 0, y, { ...def, width: PANEL_W - 80 });
@@ -121,14 +87,22 @@ export class SettingsScene extends Phaser.Scene {
       y += ROW_GAP;
     }
 
-    y += 16;
-    const resetBtn = createComicButton(this, -150, y, 'RESTAURAR VALORES', COLORS.WARM_ORANGE, () => this.resetAll(), { width: 270, height: 48, fontSize: 16 });
-    const backBtn = createComicButton(this, 150, y, 'VOLVER [ESC]', COLORS.NEON_CYAN, () => this.close(), { width: 270, height: 48, fontSize: 16 });
+    const controls = createComicButton(this, 0, y, 'CONTROLES', MENU_TONES.MUTED, () => {
+      this.nav.enabled = false;
+      this.scene.pause();
+      this.scene.launch('ControlsScene', { returnTo: 'SettingsScene' });
+    }, { width: PANEL_W - 80, height: 42, fontSize: 16 });
+    this.events.on('resume', () => { this.nav.enabled = true; });
+    items.push(controls);
+    content.push(controls);
+    y += 60;
+    const resetBtn = createComicButton(this, -150, y, 'RESTAURAR VALORES', MENU_TONES.AMBER, () => this.resetAll(), { width: 270, height: 48, fontSize: 16 });
+    const backBtn = createComicButton(this, 150, y, 'VOLVER [ESC]', MENU_TONES.IVORY, () => this.close(), { width: 270, height: 48, fontSize: 16 });
     items.push(resetBtn, backBtn);
     content.push(resetBtn, backBtn);
 
     const hint = this.add.text(0, y + 50, '↑↓ elegir opción  ·  ←→ cambiar valor  ·  ESC volver', {
-      fontFamily: FONT, fontSize: '13px', fontStyle: '700', color: COLORS.STR.METALLIC_GRAY
+      fontFamily: FONT, fontSize: '13px', fontStyle: '700', color: MENU_TONES.STR.MUTED
     }).setOrigin(0.5);
     content.push(hint);
 
@@ -165,13 +139,13 @@ export class SettingsScene extends Phaser.Scene {
   }
 
   resetAll() {
-    this.audio.playShortcut();
+    this.audio.playUiMove();
     settings.resetAll();
     this.rows.forEach(r => r.refresh());
   }
 
   close() {
-    this.audio.playShortcut();
+    this.audio.playUiMove();
     this.scene.stop();
     this.scene.resume(this.returnTo);
   }

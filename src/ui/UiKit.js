@@ -3,9 +3,25 @@
  * keyboard / gamepad menu navigation and viewport resize binding.
  */
 import Phaser from 'phaser';
-import { COLORS, updateView } from '../config/GameConfig.js';
+import { updateView } from '../config/GameConfig.js';
 
-export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+const PALETTE = {
+  INK: 0x0b0b0b,
+  ROW: 0x1a1814,
+  FOCUS: 0x2d251a,
+  MUTED: 0xaaa294,
+  AMBER: 0xd6ab68,
+  IVORY: 0xfff0d7,
+  ERROR: 0xcf8973
+};
+export const MENU_TONES = {
+  ...PALETTE,
+  STR: Object.fromEntries(Object.entries(PALETTE).map(([name, value]) => [
+    name, '#' + value.toString(16).padStart(6, '0')
+  ]))
+};
+
+export const FONT = 'Consolas, monospace';
 
 /**
  * Calls `layout(width, height)` now and on every resize until the scene shuts down.
@@ -22,14 +38,12 @@ export function bindResize(scene, layout) {
 
 function drawButtonBg(g, w, h, color, focused) {
   g.clear();
-  if (focused) {
-    g.fillStyle(COLORS.WARM_ORANGE, 1);
-    g.fillRoundedRect(-w / 2 - 5, -h / 2 - 5, w + 10, h + 10, 11);
-  }
-  g.fillStyle(color, 1);
-  g.fillRoundedRect(-w / 2, -h / 2, w, h, 8);
-  g.lineStyle(3, COLORS.ASPHALT_BLACK, 1);
-  g.strokeRoundedRect(-w / 2, -h / 2, w, h, 8);
+  g.fillStyle(focused ? MENU_TONES.FOCUS : MENU_TONES.ROW, 1);
+  g.fillRect(-w / 2, -h / 2, w, h);
+  g.lineStyle(1, focused ? MENU_TONES.AMBER : 0x514634, 1);
+  g.strokeRect(-w / 2, -h / 2, w, h);
+  g.fillStyle(color, focused ? 1 : 0.55);
+  g.fillRect(-w / 2 + 10, -2, 4, 4);
 }
 
 /**
@@ -46,7 +60,7 @@ export function createComicButton(scene, x, y, text, color, callback, opts = {})
     fontFamily: FONT,
     fontSize: `${opts.fontSize || 18}px`,
     fontStyle: '800',
-    color: opts.textColor || COLORS.STR.ASPHALT_BLACK
+    color: opts.textColor || MENU_TONES.STR.IVORY
   }).setOrigin(0.5);
 
   container.add([bg, label]);
@@ -90,14 +104,14 @@ export function createOptionRow(scene, x, y, opts) {
 
   const bg = scene.add.graphics();
   const label = scene.add.text(-w / 2 + 22, 0, opts.label, {
-    fontFamily: FONT, fontSize: '18px', fontStyle: '800', color: COLORS.STR.METALLIC_GRAY
+    fontFamily: FONT, fontSize: '18px', fontStyle: '800', color: MENU_TONES.STR.MUTED
   }).setOrigin(0, 0.5);
 
   const value = scene.add.text(w / 2 - 110, 0, '', {
-    fontFamily: FONT, fontSize: '18px', fontStyle: '900', color: COLORS.STR.NEON_CYAN
+    fontFamily: FONT, fontSize: '18px', fontStyle: '900', color: MENU_TONES.STR.IVORY
   }).setOrigin(0.5);
 
-  const arrowStyle = { fontFamily: FONT, fontSize: '22px', fontStyle: '900', color: COLORS.STR.WARM_ORANGE };
+  const arrowStyle = { fontFamily: FONT, fontSize: '22px', fontStyle: '900', color: MENU_TONES.STR.AMBER };
   const leftArrow = scene.add.text(w / 2 - 200, 0, '◀', arrowStyle).setOrigin(0.5).setInteractive({ useHandCursor: true });
   const rightArrow = scene.add.text(w / 2 - 20, 0, '▶', arrowStyle).setOrigin(0.5).setInteractive({ useHandCursor: true });
 
@@ -108,11 +122,11 @@ export function createOptionRow(scene, x, y, opts) {
   let focused = false;
   const redraw = () => {
     bg.clear();
-    bg.fillStyle(focused ? COLORS.CONCRETE_GRAY : COLORS.NIGHT_BLUE, focused ? 0.95 : 0.8);
-    bg.fillRoundedRect(-w / 2, -h / 2, w, h, 8);
-    bg.lineStyle(2, focused ? COLORS.WARM_ORANGE : COLORS.ASPHALT_BLACK, 1);
-    bg.strokeRoundedRect(-w / 2, -h / 2, w, h, 8);
-    label.setColor(focused ? '#FFFFFF' : COLORS.STR.METALLIC_GRAY);
+    bg.fillStyle(focused ? MENU_TONES.FOCUS : MENU_TONES.ROW, focused ? 0.95 : 0.8);
+    bg.fillRect(-w / 2, -h / 2, w, h);
+    bg.lineStyle(2, focused ? MENU_TONES.AMBER : MENU_TONES.INK, 1);
+    bg.strokeRect(-w / 2, -h / 2, w, h);
+    label.setColor(focused ? '#FFFFFF' : MENU_TONES.STR.MUTED);
   };
 
   container.refresh = () => value.setText(opts.getText());
@@ -263,28 +277,28 @@ export class MenuNavigator {
 
 /** Dark translucent full-screen backdrop that follows the viewport. */
 export function createBackdrop(scene, alpha = 0.75) {
-  return scene.add.rectangle(0, 0, scene.scale.width, scene.scale.height, COLORS.ASPHALT_BLACK, alpha)
+  return scene.add.rectangle(0, 0, scene.scale.width, scene.scale.height, MENU_TONES.INK, alpha)
     .setOrigin(0)
     .setInteractive(); // Swallows clicks meant for scenes below
 }
 
 /** Rounded comic panel drawn into a Graphics, centered at (cx, cy). */
-export function drawPanel(g, cx, cy, w, h, borderColor = COLORS.NEON_CYAN) {
+export function drawPanel(g, cx, cy, w, h, borderColor = 0x514634) {
   g.clear();
-  g.fillStyle(COLORS.ASPHALT_BLACK, 0.94);
-  g.fillRoundedRect(cx - w / 2, cy - h / 2, w, h, 14);
+  g.fillStyle(MENU_TONES.INK, 0.94);
+  g.fillRect(cx - w / 2, cy - h / 2, w, h);
   g.lineStyle(3, borderColor, 1);
-  g.strokeRoundedRect(cx - w / 2, cy - h / 2, w, h, 14);
+  g.strokeRect(cx - w / 2, cy - h / 2, w, h);
 }
 
-export function titleText(scene, x, y, text, size = 44, color = COLORS.STR.NEON_CYAN) {
+export function titleText(scene, x, y, text, size = 44, color = MENU_TONES.STR.IVORY) {
   return scene.add.text(x, y, text, {
     fontFamily: FONT,
     fontSize: `${size}px`,
     fontStyle: '900',
     color,
-    stroke: COLORS.STR.ASPHALT_BLACK,
+    stroke: MENU_TONES.STR.INK,
     strokeThickness: Math.max(4, size / 7),
-    shadow: { offsetX: 3, offsetY: 5, color: COLORS.STR.ALARM_RED, blur: 0, stroke: true, fill: true }
+    letterSpacing: 2
   }).setOrigin(0.5);
 }

@@ -5,13 +5,14 @@ import { PerspectiveEngine } from '../systems/PerspectiveEngine.js';
 import { ChaseSystem } from '../systems/ChaseSystem.js';
 import { SpawnerSystem } from '../systems/SpawnerSystem.js';
 import { AudioManager } from '../systems/AudioManager.js';
+import { FISSURE } from '../entities/RoadFissure.js';
 import { PlayerState } from '../entities/PlayerState.js';
 import { InputManager } from '../input/InputManager.js';
 import { BackgroundEffects } from '../systems/BackgroundEffects.js';
 import { bindResize } from '../ui/UiKit.js';
 
 const ROAD_HALF_WIDTH = 1.75; // In lanes
-const CURB_WIDTH = 0.22;
+const SIDEWALK_EDGE = GAME_CONSTANTS.SIDEWALK_EDGE_LANE;
 const DIVIDERS = [-0.5, 0.5];
 
 // Scratch projection results for the road (no per-frame allocations)
@@ -37,7 +38,6 @@ export class GameScene extends Phaser.Scene {
 
     // 2. Background Layers (Parallax setup)
     this.bgFar = this.add.image(0, 0, ASSET_KEYS.IMAGES.BG_FAR).setDepth(1);
-    this.bgMid = this.add.image(0, 0, ASSET_KEYS.IMAGES.BG_MID).setDepth(2);
 
     // 3. Pseudo-3D Road Graphics Canvas
     this.roadGraphics = this.add.graphics().setDepth(3);
@@ -49,7 +49,6 @@ export class GameScene extends Phaser.Scene {
     bindResize(this, (w, h) => {
       const cover = Math.max(w / GAME_CONSTANTS.WIDTH, h / GAME_CONSTANTS.HEIGHT) * 1.08;
       this.bgFar.setScale(cover).setY(h / 2);
-      this.bgMid.setScale(cover).setY(h / 2);
     });
 
     // 4. Start Ambient Audio
@@ -79,9 +78,6 @@ export class GameScene extends Phaser.Scene {
       return;
     }
 
-    if (actions.cameraKey) {
-      this.inputManager.handleCameraKey(actions.cameraOff);
-    }
 
     // 2. Update Player Entity & Movement
     this.playerState.update(deltaSeconds, this.chaseSystem.playerSpeed, actions);
@@ -98,13 +94,14 @@ export class GameScene extends Phaser.Scene {
     this.backgroundEffects.update(deltaSeconds, this.chaseSystem, this.playerState);
 
     // 6. Render & Check Collisions for all Active World Objects
-    this.processObjectsAndCollisions();
+    this.processObjectsAndCollisions(deltaSeconds);
 
     // 7. Reactive Audio Feedback
     this.audioManager.update(
       deltaSeconds,
       this.chaseSystem.playerSpeed,
-      this.chaseSystem.monsterDistance
+      this.chaseSystem.monsterDistance,
+      this.chaseSystem.fissureTime
     );
 
     // 8. Game Over Trigger
@@ -135,7 +132,6 @@ export class GameScene extends Phaser.Scene {
     // Lateral Parallax on background layers
     const normPlayerX = playerX / LANE_WIDTH;
     this.bgFar.x = VIEW.cx - normPlayerX * 18 * zoom;
-    this.bgMid.x = VIEW.cx - normPlayerX * 42 * zoom;
 
     // Advance road segment dash offset towards camera
     this.roadZOffset = (this.roadZOffset - this.chaseSystem.playerSpeed * deltaSeconds) % this.segmentLength;
@@ -150,14 +146,14 @@ export class GameScene extends Phaser.Scene {
     const rightNear = project(ROAD_HALF_WIDTH, BASE_WORLD_Y, Z_MIN, playerX, cameraY, P[1]);
     const leftFar = project(-ROAD_HALF_WIDTH, BASE_WORLD_Y, Z_MAX, playerX, cameraY, P[2]);
     const rightFar = project(ROAD_HALF_WIDTH, BASE_WORLD_Y, Z_MAX, playerX, cameraY, P[3]);
-    const curbLeftFar = project(-ROAD_HALF_WIDTH - CURB_WIDTH, BASE_WORLD_Y, Z_MAX, playerX, cameraY, P[4]);
-    const curbLeftNear = project(-ROAD_HALF_WIDTH - CURB_WIDTH, BASE_WORLD_Y, Z_MIN, playerX, cameraY, P[5]);
-    const curbRightFar = project(ROAD_HALF_WIDTH + CURB_WIDTH, BASE_WORLD_Y, Z_MAX, playerX, cameraY, P[6]);
-    const curbRightNear = project(ROAD_HALF_WIDTH + CURB_WIDTH, BASE_WORLD_Y, Z_MIN, playerX, cameraY, P[7]);
+    const curbLeftFar = project(-SIDEWALK_EDGE, BASE_WORLD_Y, Z_MAX, playerX, cameraY, P[4]);
+    const curbLeftNear = project(-SIDEWALK_EDGE, BASE_WORLD_Y, Z_MIN, playerX, cameraY, P[5]);
+    const curbRightFar = project(SIDEWALK_EDGE, BASE_WORLD_Y, Z_MAX, playerX, cameraY, P[6]);
+    const curbRightNear = project(SIDEWALK_EDGE, BASE_WORLD_Y, Z_MIN, playerX, cameraY, P[7]);
     const nearExtra = 100 * zoom;
 
     // Main asphalt surface
-    g.fillStyle(COLORS.ASPHALT_BLACK, 1);
+    g.fillStyle(0x141512, 1);
     g.beginPath();
     g.moveTo(leftFar.x, leftFar.y);
     g.lineTo(rightFar.x, rightFar.y);
@@ -167,7 +163,7 @@ export class GameScene extends Phaser.Scene {
     g.fillPath();
 
     // Road outer curbs / sidewalks
-    g.fillStyle(COLORS.CONCRETE_GRAY, 1);
+    g.fillStyle(0x333029, 1);
     g.beginPath();
     g.moveTo(curbLeftFar.x, curbLeftFar.y);
     g.lineTo(leftFar.x, leftFar.y);
@@ -182,7 +178,7 @@ export class GameScene extends Phaser.Scene {
     g.fillPath();
 
     // Road border solid lines
-    g.lineStyle(4, COLORS.METALLIC_GRAY, 0.9);
+    g.lineStyle(4, 0x8e8677, 0.9);
     g.lineBetween(leftFar.x, leftFar.y, leftNear.x, leftNear.y + nearExtra);
     g.lineBetween(rightFar.x, rightFar.y, rightNear.x, rightNear.y + nearExtra);
 
@@ -208,7 +204,7 @@ export class GameScene extends Phaser.Scene {
 
         const strokeW = Math.max(1, Math.round(6 * p2.scale * 2) / 2);
         if (strokeW !== currentWidth) {
-          g.lineStyle(strokeW, COLORS.METALLIC_GRAY, 0.85);
+          g.lineStyle(strokeW, 0x8e8677, 0.85);
           currentWidth = strokeW;
         }
         g.lineBetween(p1.x, p1.y, p2.x, p2.y);
@@ -216,14 +212,24 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  processObjectsAndCollisions() {
+  processObjectsAndCollisions(deltaSeconds) {
     const activeObjects = this.spawnerSystem.getActiveObjects();
     const playerX = this.playerState.playerX;
     const cameraY = this.playerState.cameraY;
 
+    let touchingFissure = false;
     for (const obj of activeObjects) {
       // Render projected sprite
       obj.render(playerX, cameraY);
+
+      if (obj.type === FISSURE) {
+        if (obj.consumeCrackSound()) {
+          const playerLane = playerX / GAME_CONSTANTS.LANE_WIDTH;
+          this.audioManager.playRoadCrack((obj.laneIndex - playerLane) * 0.55);
+        }
+        touchingFissure ||= obj.touches(playerX);
+        continue;
+      }
 
       // Check collision
       const hitResult = obj.checkCollision(this.playerState);
@@ -231,6 +237,7 @@ export class GameScene extends Phaser.Scene {
         this.handleCollision(hitResult);
       }
     }
+    this.chaseSystem.updateFissure(touchingFissure, deltaSeconds);
   }
 
   flash(duration, r, g, b) {
@@ -242,23 +249,23 @@ export class GameScene extends Phaser.Scene {
       case 'damage': {
         if (!this.playerState.isInvulnerable()) {
           this.playerState.setInvulnerable(1.2);
-          this.chaseSystem.takeDamage(GAME_CONSTANTS.OBSTACLE_DAMAGE);
+          this.chaseSystem.takeDamage(hitResult.damage ?? GAME_CONSTANTS.OBSTACLE_DAMAGE);
           this.audioManager.playHit();
           if (settings.get('screenShake')) this.cameras.main.shake(320, 0.022);
-          this.flash(220, 230, 57, 70); // #E63946 Alarm Red flash
+          this.flash(140, 102, 49, 44);
         }
         break;
       }
       case 'shortcut': {
         this.chaseSystem.activateShortcut(2.5);
         this.audioManager.playShortcut();
-        this.flash(250, 46, 196, 182); // #2EC4B6 Neon Cyan flash
+        this.flash(150, 91, 103, 110);
         break;
       }
       case 'heal': {
         this.chaseSystem.heal(GAME_CONSTANTS.HEAL_AMOUNT);
         this.audioManager.playHeal();
-        this.flash(200, 82, 183, 136); // #52B788 Energy Green flash
+        this.flash(140, 95, 104, 78);
         break;
       }
     }
@@ -272,7 +279,8 @@ export class GameScene extends Phaser.Scene {
     this.scene.start('GameOverScene', {
       distance: this.chaseSystem.totalDistanceMeters,
       time: this.chaseSystem.elapsedTime,
-      reason: this.chaseSystem.health <= 0 ? 'energy_depleted' : 'monster_caught'
+      reason: this.chaseSystem.tentacleCaught || this.chaseSystem.fissureTime > 0 ? 'tentacles' : 'caught',
+      health: this.chaseSystem.health
     });
   }
 

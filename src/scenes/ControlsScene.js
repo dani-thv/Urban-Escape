@@ -1,9 +1,8 @@
 import Phaser from 'phaser';
-import { COLORS } from '../config/GameConfig.js';
 import { settings, ACTIONS, ACTION_LABELS, BINDING_SLOTS, keyLabel } from '../config/Settings.js';
 import { AudioManager } from '../systems/AudioManager.js';
 import {
-  FONT, bindResize, createBackdrop, createComicButton, drawPanel, titleText, MenuNavigator
+  FONT, MENU_TONES, bindResize, createBackdrop, createComicButton, drawPanel, titleText, MenuNavigator
 } from '../ui/UiKit.js';
 
 const PANEL_W = 820;
@@ -64,27 +63,22 @@ export class ControlsScene extends Phaser.Scene {
 
     // Status line (capture prompt / conflicts)
     this.status = this.add.text(0, y, '', {
-      fontFamily: FONT, fontSize: '16px', fontStyle: '800', color: COLORS.STR.WARM_ORANGE, align: 'center'
+      fontFamily: FONT, fontSize: '16px', fontStyle: '800', color: MENU_TONES.STR.AMBER, align: 'center'
     }).setOrigin(0.5);
     content.push(this.status);
     y += 44;
 
-    const resetBtn = createComicButton(this, -150, y, 'RESTAURAR TECLAS', COLORS.WARM_ORANGE, () => this.resetBindings(), { width: 270, height: 48, fontSize: 16 });
-    const backBtn = createComicButton(this, 150, y, 'VOLVER [ESC]', COLORS.NEON_CYAN, () => this.close(), { width: 270, height: 48, fontSize: 16 });
+    const resetBtn = createComicButton(this, -150, y, 'RESTAURAR TECLAS', MENU_TONES.AMBER, () => this.resetBindings(), { width: 270, height: 48, fontSize: 16 });
+    const backBtn = createComicButton(this, 150, y, 'VOLVER [ESC]', MENU_TONES.IVORY, () => this.close(), { width: 270, height: 48, fontSize: 16 });
     items.push(resetBtn, backBtn);
     content.push(resetBtn, backBtn);
     y += 58;
 
     const info = [
-      '🎮 GAMEPAD:  Stick / Cruceta = moverse  ·  A = saltar  ·  B = agacharse  ·  START = pausa',
-      '✋ MANO (cámara):  1) Al activarla, deja la mano quieta 1,5 s a media altura (calibración)',
-      '2) Mueve la mano a izquierda / centro / derecha para cambiar de carril',
-      '3) Sube la mano (o un golpe rápido hacia arriba) = saltar  ·  bájala y mantenla = agacharse',
-      'C recalibra  ·  Shift + C apaga  ·  Mejor con buena luz y la mano a 40-70 cm de la cámara',
-      '↑↓ elegir acción  ·  ←→ elegir casilla  ·  ENTER cambiar tecla  ·  SUPR borrar  ·  ESC volver'
+      'Mantener la tecla de agacharse para pasar bajo un puesto.'
     ].join('\n');
     content.push(this.add.text(0, y, info, {
-      fontFamily: FONT, fontSize: '13px', fontStyle: '700', color: COLORS.STR.METALLIC_GRAY, align: 'center', lineSpacing: 6
+      fontFamily: FONT, fontSize: '13px', fontStyle: '700', color: MENU_TONES.STR.MUTED, align: 'center', lineSpacing: 6
     }).setOrigin(0.5, 0));
     y += 150;
 
@@ -113,7 +107,7 @@ export class ControlsScene extends Phaser.Scene {
   }
 
   headerStyle() {
-    return { fontFamily: FONT, fontSize: '13px', fontStyle: '900', color: COLORS.STR.WARM_ORANGE };
+    return { fontFamily: FONT, fontSize: '13px', fontStyle: '900', color: MENU_TONES.STR.AMBER };
   }
 
   /** One row per action: label + one cell per binding slot. */
@@ -124,7 +118,7 @@ export class ControlsScene extends Phaser.Scene {
 
     const bg = this.add.graphics();
     const label = this.add.text(-ROW_W / 2 + 22, 0, ACTION_LABELS[action], {
-      fontFamily: FONT, fontSize: '18px', fontStyle: '800', color: COLORS.STR.METALLIC_GRAY
+      fontFamily: FONT, fontSize: '18px', fontStyle: '800', color: MENU_TONES.STR.MUTED
     }).setOrigin(0, 0.5);
     row.add([bg, label]);
 
@@ -132,7 +126,7 @@ export class ControlsScene extends Phaser.Scene {
     for (let s = 0; s < BINDING_SLOTS; s++) {
       const cellBg = this.add.graphics();
       const cellText = this.add.text(0, 0, '', {
-        fontFamily: FONT, fontSize: '17px', fontStyle: '900', color: '#FFFFFF'
+        fontFamily: FONT, fontSize: '17px', fontStyle: '900', color: MENU_TONES.STR.IVORY
       }).setOrigin(0.5);
       const cell = this.add.container(SLOT_X0 + s * (SLOT_W + 12), 0, [cellBg, cellText]);
       cell.setSize(SLOT_W, ROW_H - 12);
@@ -159,11 +153,11 @@ export class ControlsScene extends Phaser.Scene {
     let focused = false;
     row.redraw = () => {
       bg.clear();
-      bg.fillStyle(focused ? COLORS.CONCRETE_GRAY : COLORS.NIGHT_BLUE, focused ? 0.95 : 0.8);
-      bg.fillRoundedRect(-ROW_W / 2, -ROW_H / 2, ROW_W, ROW_H, 8);
-      bg.lineStyle(2, focused ? COLORS.WARM_ORANGE : COLORS.ASPHALT_BLACK, 1);
-      bg.strokeRoundedRect(-ROW_W / 2, -ROW_H / 2, ROW_W, ROW_H, 8);
-      label.setColor(focused ? '#FFFFFF' : COLORS.STR.METALLIC_GRAY);
+      bg.fillStyle(focused ? MENU_TONES.FOCUS : MENU_TONES.ROW, focused ? 0.95 : 0.8);
+      bg.fillRect(-ROW_W / 2, -ROW_H / 2, ROW_W, ROW_H);
+      bg.lineStyle(2, focused ? MENU_TONES.AMBER : MENU_TONES.INK, 1);
+      bg.strokeRect(-ROW_W / 2, -ROW_H / 2, ROW_W, ROW_H);
+      label.setColor(focused ? MENU_TONES.STR.IVORY : MENU_TONES.STR.MUTED);
 
       const bindings = settings.getBindings(action);
       row.cells.forEach((cell, s) => {
@@ -172,12 +166,12 @@ export class ControlsScene extends Phaser.Scene {
         const w = SLOT_W;
         const h = ROW_H - 12;
         cell.bg.clear();
-        cell.bg.fillStyle(waiting ? COLORS.WARM_ORANGE : (bindings[s] ? COLORS.ASPHALT_BLACK : COLORS.NIGHT_BLUE), 1);
-        cell.bg.fillRoundedRect(-w / 2, -h / 2, w, h, 6);
-        cell.bg.lineStyle(selected ? 3 : 1.5, selected ? COLORS.NEON_CYAN : COLORS.METALLIC_GRAY, 1);
-        cell.bg.strokeRoundedRect(-w / 2, -h / 2, w, h, 6);
+        cell.bg.fillStyle(waiting ? MENU_TONES.AMBER : (bindings[s] ? MENU_TONES.INK : MENU_TONES.ROW), 1);
+        cell.bg.fillRect(-w / 2, -h / 2, w, h);
+        cell.bg.lineStyle(selected ? 3 : 1.5, selected ? MENU_TONES.IVORY : MENU_TONES.MUTED, 1);
+        cell.bg.strokeRect(-w / 2, -h / 2, w, h);
         cell.text.setText(waiting ? '...' : keyLabel(bindings[s]));
-        cell.text.setColor(waiting ? COLORS.STR.ASPHALT_BLACK : (bindings[s] ? COLORS.STR.NEON_CYAN : COLORS.STR.METALLIC_GRAY));
+        cell.text.setColor(waiting ? MENU_TONES.STR.INK : (bindings[s] ? MENU_TONES.STR.IVORY : MENU_TONES.STR.MUTED));
       });
     };
 
@@ -192,18 +186,18 @@ export class ControlsScene extends Phaser.Scene {
     return row;
   }
 
-  showStatus(text, color = COLORS.STR.WARM_ORANGE) {
+  showStatus(text, color = MENU_TONES.STR.AMBER) {
     this.status.setColor(color);
     this.status.setText(text || 'Selecciona una casilla y pulsa ENTER (o haz clic) para asignar una tecla');
   }
 
   startCapture(row, slot) {
     if (this.capturing) return;
-    this.audio.playShortcut();
+    this.audio.playUiMove();
     this.capturing = { row, slot };
     this.nav.enabled = false;
     row.redraw();
-    this.showStatus(`Pulsa la nueva tecla para «${ACTION_LABELS[row.action]}»  (ESC cancela · SUPR borra)`, COLORS.STR.NEON_CYAN);
+    this.showStatus(`Pulsa la nueva tecla para «${ACTION_LABELS[row.action]}»  (ESC cancela · SUPR borra)`, MENU_TONES.STR.IVORY);
 
     // Wait one tick so the Enter / click that opened the capture is not captured itself
     this.time.delayedCall(0, () => {
@@ -222,14 +216,14 @@ export class ControlsScene extends Phaser.Scene {
     } else {
       const name = KEY_NAMES[event.keyCode];
       if (!name) {
-        this.showStatus('Esa tecla no se puede asignar', COLORS.STR.ALARM_RED);
+        this.showStatus('Esa tecla no se puede asignar', MENU_TONES.STR.ERROR);
       } else {
         const conflict = settings.bindKey(row.action, slot, name);
         this.audio.playHeal();
         if (conflict && conflict !== row.action) {
-          this.showStatus(`«${keyLabel(name)}» estaba en «${ACTION_LABELS[conflict]}»: se intercambiaron las teclas`, COLORS.STR.WARM_ORANGE);
+          this.showStatus(`«${keyLabel(name)}» estaba en «${ACTION_LABELS[conflict]}»: se intercambiaron las teclas`, MENU_TONES.STR.AMBER);
         } else {
-          this.showStatus(`«${ACTION_LABELS[row.action]}» ahora usa ${keyLabel(name)}`, COLORS.STR.ENERGY_GREEN);
+          this.showStatus(`«${ACTION_LABELS[row.action]}» ahora usa ${keyLabel(name)}`, MENU_TONES.STR.AMBER);
         }
       }
     }
@@ -247,7 +241,7 @@ export class ControlsScene extends Phaser.Scene {
       return;
     }
     if (remaining.length === 0) {
-      this.showStatus('Cada acción necesita al menos una tecla', COLORS.STR.ALARM_RED);
+      this.showStatus('Cada acción necesita al menos una tecla', MENU_TONES.STR.ERROR);
       return;
     }
     const next = { ...settings.get('keyBindings'), [row.action]: bindings.map((k, i) => (i === slot ? null : k)) };
@@ -257,10 +251,10 @@ export class ControlsScene extends Phaser.Scene {
   }
 
   resetBindings() {
-    this.audio.playShortcut();
+    this.audio.playUiMove();
     settings.resetBindings();
     this.rows.forEach(r => r.redraw());
-    this.showStatus('Teclas restauradas a los valores por defecto', COLORS.STR.ENERGY_GREEN);
+    this.showStatus('Teclas restauradas a los valores por defecto', MENU_TONES.STR.AMBER);
   }
 
   layout(w, h) {
@@ -272,7 +266,7 @@ export class ControlsScene extends Phaser.Scene {
 
   close() {
     if (this.capturing) return;
-    this.audio.playShortcut();
+    this.audio.playUiMove();
     this.scene.stop();
     this.scene.resume(this.returnTo);
   }

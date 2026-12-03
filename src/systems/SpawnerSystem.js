@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { GAME_CONSTANTS } from '../config/GameConfig.js';
 import { WorldObject, OBJECT_TYPES } from '../entities/WorldObject.js';
+import { RoadFissure, FISSURE } from '../entities/RoadFissure.js';
 
 const LANES = [-1, 0, 1];
 
@@ -9,21 +10,20 @@ export class SpawnerSystem {
     this.scene = scene;
     this.chaseSystem = chaseSystem;
     this.activeObjects = [];
-    this.spawnTimer = 0;
-    this.minSpawnInterval = 0.85; // Seconds between spawns at max speed
-    this.maxSpawnInterval = 2.1;  // Seconds at initial speed
+    this.distanceToWave = 0;
+    this.wave = 0;
+    this.safeLane = 0;
 
-    // Free instances per type: objects are recycled instead of destroyed
     this.pools = {};
-    for (const type of Object.values(OBJECT_TYPES)) {
-      this.pools[type] = [];
-    }
+    for (const type of [...Object.values(OBJECT_TYPES), FISSURE]) this.pools[type] = [];
     this.prewarm();
   }
 
   /** Creates a few instances up front so the first spawns do not allocate. */
   prewarm() {
     const counts = {
+      [OBJECT_TYPES.CAR]: 3,
+      [FISSURE]: 2,
       [OBJECT_TYPES.BARRIER_JUMP]: 4,
       [OBJECT_TYPES.FOOD_STAND_DUCK]: 4,
       [OBJECT_TYPES.SHORTCUT]: 2,
@@ -31,14 +31,16 @@ export class SpawnerSystem {
     };
     for (const [type, n] of Object.entries(counts)) {
       for (let i = 0; i < n; i++) {
-        this.pools[type].push(new WorldObject(this.scene, type));
+        this.pools[type].push(this.createObject(type));
       }
     }
   }
 
   reset() {
     this.releaseAll();
-    this.spawnTimer = 1.0; // Initial delay before first obstacle
+    this.distanceToWave = 0;
+    this.safeLane = 0;
+    this.wave = 0;
   }
 
   releaseAll() {
@@ -59,15 +61,10 @@ export class SpawnerSystem {
   }
 
   update(deltaSeconds, playerSpeed) {
-    this.spawnTimer -= deltaSeconds;
-
-    // Interval shrinks as speed increases
-    const speedRatio = (playerSpeed - GAME_CONSTANTS.BASE_SPEED) / (GAME_CONSTANTS.MAX_SPEED - GAME_CONSTANTS.BASE_SPEED);
-    const currentInterval = Phaser.Math.Linear(this.maxSpawnInterval, this.minSpawnInterval, Phaser.Math.Clamp(speedRatio, 0, 1));
-
-    if (this.spawnTimer <= 0) {
-      this.spawnPattern();
-      this.spawnTimer = currentInterval;
+    this.distanceToWave -= deltaSeconds * playerSpeed;
+    if (this.distanceToWave <= 0) {
+      const fissured = this.spawnPattern();
+      this.distanceToWave += Phaser.Math.Between(820, 970) + (fissured ? GAME_CONSTANTS.FISSURE_LENGTH : 0);
     }
 
     // Update all active objects and recycle despawned ones (swap-remove, no splice)
@@ -90,60 +87,49 @@ export class SpawnerSystem {
   }
 
   spawnPattern() {
-    const healthRatio = this.chaseSystem.getHealthRatio();
+    const wave = this.wave++;
+    if (wave === 0) {
+      this.safeLane = Phaser.Math.RND.pick([-1, 1]);
+      this.spawnObject(OBJECT_TYPES.CAR, 0);
+      return false;
+    }
 
-    // Healing item spawn chance: 15% normally, rises up to 50% if health is low
-    const healChance = Phaser.Math.Linear(0.50, 0.15, healthRatio);
+    const previousLane = this.safeLane;
+    const safeChoices = LANES.filter(lane => Math.abs(lane - previousLane) <= 1);
+    this.safeLane = Phaser.Math.RND.pick(safeChoices);
+    const blocked = LANES.filter(lane => lane !== this.safeLane);
+    const hazardLane = blocked.includes(previousLane) ? previousLane : Phaser.Math.RND.pick(blocked);
+    const otherLane = blocked.find(lane => lane !== hazardLane);
+    const fissured = wave === 1 || (wave > 2 && Math.random() < 0.32);
 
+    if (fissured) {
+      this.spawnObject(FISSURE, hazardLane);
+      if (wave > 2) this.spawnObject(this.randomObstacleType(), otherLane);
+    } else if (wave === 2 || Math.random() < 0.46) {
+      this.spawnObject(OBJECT_TYPES.CAR, hazardLane);
+      if (Math.random() < 0.55) this.spawnObject(this.randomObstacleType(), otherLane);
+    } else {
+      this.spawnObject(this.randomObstacleType(), hazardLane);
+      if (Math.random() < 0.5) this.spawnObject(this.randomObstacleType(), otherLane);
+    }
+
+    // Rewards highlight the clear route, never overlap an obstacle.
+    const healChance = Phaser.Math.Linear(0.42, 0.10, this.chaseSystem.getHealthRatio());
     if (Math.random() < healChance) {
-      this.spawnObject(OBJECT_TYPES.HEAL_ITEM, Phaser.Math.RND.pick(LANES));
-      return;
+      this.spawnObject(OBJECT_TYPES.HEAL_ITEM, this.safeLane);
+    } else if (Math.random() < 0.20) {
+      this.spawnObject(OBJECT_TYPES.SHORTCUT, this.safeLane);
     }
+    return fissured;
+  }
 
-    // Neon shortcut chance: ~18%
-    if (Math.random() < 0.18) {
-      const lane = Phaser.Math.RND.pick(LANES);
-      this.spawnObject(OBJECT_TYPES.SHORTCUT, lane);
-
-      // Place an obstacle in one of the other lanes to create a choice
-      const otherLanes = LANES.filter(l => l !== lane);
-      this.spawnObject(this.randomObstacleType(), Phaser.Math.RND.pick(otherLanes));
-      return;
-    }
-
-    // Standard Obstacle Patterns
-    switch (Phaser.Math.Between(0, 3)) {
-      case 0:
-        // Single barrier (jump or switch lane)
-        this.spawnObject(OBJECT_TYPES.BARRIER_JUMP, Phaser.Math.RND.pick(LANES));
-        break;
-      case 1:
-        // Single food stand awning (duck or switch lane)
-        this.spawnObject(OBJECT_TYPES.FOOD_STAND_DUCK, Phaser.Math.RND.pick(LANES));
-        break;
-      case 2: {
-        // Double obstacles leaving 1 safe lane
-        const lanes = Phaser.Utils.Array.Shuffle(LANES.slice());
-        this.spawnObject(this.randomObstacleType(), lanes[0]);
-        this.spawnObject(this.randomObstacleType(), lanes[1]);
-        break;
-      }
-      case 3: {
-        // Obstacle + optional pickup alongside
-        const lane = Phaser.Math.RND.pick(LANES);
-        this.spawnObject(OBJECT_TYPES.BARRIER_JUMP, lane);
-        if (Math.random() < 0.4) {
-          const freeLanes = LANES.filter(l => l !== lane);
-          this.spawnObject(OBJECT_TYPES.HEAL_ITEM, Phaser.Math.RND.pick(freeLanes));
-        }
-        break;
-      }
-    }
+  createObject(type) {
+    return type === FISSURE ? new RoadFissure(this.scene) : new WorldObject(this.scene, type);
   }
 
   spawnObject(type, laneIndex) {
     const pool = this.pools[type];
-    const obj = pool.length > 0 ? pool.pop() : new WorldObject(this.scene, type);
+    const obj = pool.length > 0 ? pool.pop() : this.createObject(type);
     obj.spawn(laneIndex, GAME_CONSTANTS.SPAWN_Z);
     this.activeObjects.push(obj);
     return obj;

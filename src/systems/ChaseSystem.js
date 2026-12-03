@@ -12,6 +12,8 @@ export class ChaseSystem {
     this.health = GAME_CONSTANTS.PLAYER_MAX_HEALTH;
     this.monsterDistance = GAME_CONSTANTS.MAX_MONSTER_DISTANCE;
     this.shortcutTimer = 0;
+    this.fissureTime = 0;
+    this.tentacleCaught = false;
     this.playerSpeed = GAME_CONSTANTS.BASE_SPEED;
     this.monsterSpeed = GAME_CONSTANTS.BASE_SPEED * 0.93;
     this.baseSpeed = GAME_CONSTANTS.BASE_SPEED;
@@ -34,7 +36,8 @@ export class ChaseSystem {
     const shortcutMultiplier = this.shortcutTimer > 0 ? 1.30 : 1.0;
 
     // 2. Player effective speed
-    this.playerSpeed = this.baseSpeed * (0.55 + 0.45 * healthRatio) * shortcutMultiplier;
+    const drag = this.fissureTime > 0 ? GAME_CONSTANTS.FISSURE_SPEED_MULTIPLIER : 1;
+    this.playerSpeed = this.baseSpeed * (0.55 + 0.45 * healthRatio) * shortcutMultiplier * drag;
 
     // 3. Monster speed
     this.monsterSpeed = this.baseSpeed * (1.18 - 0.25 * healthRatio);
@@ -49,6 +52,16 @@ export class ChaseSystem {
 
     // Distance accumulated in meters for score tracking
     this.totalDistanceMeters += (this.playerSpeed * deltaSeconds * 0.05);
+  }
+
+  updateFissure(touching, delta) {
+    if (!touching) {
+      this.fissureTime = 0;
+      return;
+    }
+    this.fissureTime += delta;
+    this.health = Math.max(0, this.health - GAME_CONSTANTS.FISSURE_DAMAGE_PER_SECOND * delta);
+    this.tentacleCaught = this.health <= 0 || this.fissureTime >= GAME_CONSTANTS.FISSURE_GRAB_TIME;
   }
 
   takeDamage(amount = GAME_CONSTANTS.OBSTACLE_DAMAGE) {
@@ -66,7 +79,7 @@ export class ChaseSystem {
   }
 
   isCaught() {
-    return this.health <= 0 || this.monsterDistance <= 0;
+    return this.tentacleCaught || this.health <= 0 || this.monsterDistance <= 0;
   }
 
   getHealthRatio() {

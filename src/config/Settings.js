@@ -3,7 +3,7 @@
  */
 const STORAGE_KEY = 'urbanEscape.settings';
 
-export const ACTIONS = ['left', 'right', 'jump', 'duck', 'pause', 'camera'];
+export const ACTIONS = ['left', 'right', 'jump', 'duck', 'pause'];
 
 export const ACTION_LABELS = {
   left: 'Mover izquierda',
@@ -120,7 +120,7 @@ class SettingsStore {
    * @returns {string|null} Label of the action that lost / swapped the key, if any.
    */
   bindKey(action, slot, keyName) {
-    const bindings = {};
+    const bindings = { ...this.data.keyBindings };
     for (const a of ACTIONS) bindings[a] = this.getBindings(a);
     const previous = bindings[action][slot];
     let conflict = null;

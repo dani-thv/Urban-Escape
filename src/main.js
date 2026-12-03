@@ -16,9 +16,9 @@ const config = {
   width: GAME_CONSTANTS.WIDTH,
   height: GAME_CONSTANTS.HEIGHT,
   backgroundColor: '#0D1117',
-  pixelArt: false,
+  pixelArt: true,
   render: {
-    antialias: true,
+    antialias: false,
     powerPreference: 'high-performance',
     batchSize: 4096
   },

@@ -1,8 +1,9 @@
 import Phaser from 'phaser';
-import { COLORS, ASSET_KEYS } from '../config/GameConfig.js';
+import { ASSET_KEYS } from '../config/GameConfig.js';
 import { settings } from '../config/Settings.js';
 import { AudioManager } from '../systems/AudioManager.js';
-import { FONT, bindResize, createComicButton, MenuNavigator } from '../ui/UiKit.js';
+import { FONT, MENU_TONES, bindResize, createComicButton, drawPanel, MenuNavigator } from '../ui/UiKit.js';
+import { TentacleCapture, CAPTURE_OPEN_MS, CAPTURE_REVEAL_MS, CAPTURE_RESULTS_MS, CAPTURE_BREATHS, CAPTURE_HEARTBEATS } from '../ui/TentacleCapture.js';
 import { BEST_DISTANCE_KEY } from './MenuScene.js';
 
 export class GameOverScene extends Phaser.Scene {
@@ -11,6 +12,9 @@ export class GameOverScene extends Phaser.Scene {
   }
 
   create(data) {
+    this.leaving = false;
+    this.capture = null;
+    const tentacles = data.reason === 'tentacles';
     const distanceMeters = Math.floor(data.distance || 0);
     const timeSeconds = Math.floor(data.time || 0);
 
@@ -24,27 +28,38 @@ export class GameOverScene extends Phaser.Scene {
     this.audio = new AudioManager(this);
 
     // 1. Dark background
-    this.bg = this.add.rectangle(0, 0, 10, 10, COLORS.ASPHALT_BLACK).setOrigin(0);
+    this.bg = this.add.rectangle(0, 0, 10, 10, MENU_TONES.INK).setOrigin(0);
 
-    // 2. Claw catch audio & camera shake
-    this.audio.playClawCatch();
-    if (settings.get('screenShake')) this.cameras.main.shake(450, 0.025);
+    if (tentacles) {
+      this.capture = new TentacleCapture(this, data.health);
+      CAPTURE_BREATHS.forEach((cue, index) => {
+        this.time.delayedCall(cue, () => this.audio.playCaptureBreath(index / (CAPTURE_BREATHS.length - 1)));
+      });
+      CAPTURE_HEARTBEATS.forEach(cue => {
+        this.time.delayedCall(cue, () => this.audio.playHeartbeat(cue < CAPTURE_REVEAL_MS ? 0.24 : 0.15));
+      });
+      for (const [cue, strain] of [[420, 0.4], [1440, 0.65], [CAPTURE_OPEN_MS, 1]]) {
+        this.time.delayedCall(cue, () => this.audio.playTentacleStrain(strain));
+      }
+      this.time.delayedCall(CAPTURE_REVEAL_MS, () => this.playCaptureImpact());
+    } else {
+      this.clawsLeft = this.add.sprite(0, 0, ASSET_KEYS.SHEETS.CLAWS, 0).setDepth(50).setOrigin(0, 0.5);
+      this.clawsRight = this.add.sprite(0, 0, ASSET_KEYS.SHEETS.CLAWS, 0).setFlipX(true).setDepth(50).setOrigin(1, 0.5);
+      this.clawsLeft.play('claws_grab');
+      this.clawsRight.play('claws_grab');
+      this.clawsLeft.once(Phaser.Animations.Events.ANIMATION_COMPLETE, () => {
+        this.tweens.add({ targets: [this.clawsLeft, this.clawsRight], alpha: 0.85, duration: 450 });
+      });
+    }
 
-    // 3. Claws Animation (frames 0-3 at 12 FPS, no loop)
-    this.clawsLeft = this.add.sprite(0, 0, ASSET_KEYS.SHEETS.CLAWS, 0).setDepth(50);
-    this.clawsRight = this.add.sprite(0, 0, ASSET_KEYS.SHEETS.CLAWS, 0).setFlipX(true).setDepth(50);
-    this.clawsLeft.play('claws_grab');
-    this.clawsRight.play('claws_grab');
-
-    // 4. Red flash overlay
-    this.redFlash = this.add.rectangle(0, 0, 10, 10, COLORS.ALARM_RED, settings.get('flashes') ? 0.5 : 0).setOrigin(0);
-    this.tweens.add({ targets: this.redFlash, alpha: 0, duration: 500 });
+    this.redFlash = this.add.rectangle(0, 0, 10, 10, 0x63352b, 0).setOrigin(0).setDepth(56);
+    if (!tentacles) this.playCaptureImpact();
 
     // 5. Results card (fades in after the claw grab)
     this.resultsContainer = this.add.container(0, 0).setAlpha(0).setDepth(100);
     this.createResultsUI(distanceMeters, timeSeconds, isRecord ? distanceMeters : previousBest, isRecord);
 
-    this.time.delayedCall(450, () => {
+    this.time.delayedCall(tentacles ? CAPTURE_RESULTS_MS : 450, () => {
       this.tweens.add({ targets: this.resultsContainer, alpha: 1, duration: 400, ease: 'Cubic.easeOut' });
     });
 
@@ -53,77 +68,99 @@ export class GameOverScene extends Phaser.Scene {
       onBack: () => this.gotoMenu(),
       onMove: () => this.audio.playUiMove()
     });
-    this.input.keyboard.on('keydown-R', () => { if (this.nav.enabled) this.restartGame(); });
+    const retry = () => { if (this.nav.enabled) this.restartGame(); };
+    this.input.keyboard.on('keydown-R', retry);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.input.keyboard.off('keydown-R', retry);
+      this.audio.destroy();
+    });
 
     // Short input lock so a jump key held at the moment of death does not skip this screen
     this.nav.enabled = false;
-    this.time.delayedCall(600, () => { this.nav.enabled = true; });
+    this.time.delayedCall(tentacles ? CAPTURE_RESULTS_MS + 320 : 600, () => { this.nav.enabled = true; });
 
     bindResize(this, (w, h) => this.layout(w, h));
+  }
+
+  playCaptureImpact() {
+    this.audio.playClawCatch();
+    if (settings.get('screenShake')) this.cameras.main.shake(360, 0.018);
+    if (settings.get('flashes')) {
+      this.redFlash.setAlpha(0.28);
+      this.tweens.add({ targets: this.redFlash, alpha: 0, duration: 370 });
+    }
+  }
+
+  update(_time, delta) {
+    this.capture?.update(delta);
   }
 
   layout(w, h) {
     const cx = w / 2;
     const cy = h / 2;
-    const s = Phaser.Math.Clamp(h / 720, 0.8, 1.5);
+    const s = Math.min(w / 640, h / 650, 1.5);
 
     this.bg.setSize(w, h);
     this.redFlash.setSize(w, h);
-    this.clawsLeft.setPosition(cx - 240 * s - Math.max(0, (w - 1280) * 0.15), cy).setScale(1.6 * s);
-    this.clawsRight.setPosition(cx + 240 * s + Math.max(0, (w - 1280) * 0.15), cy).setScale(1.6 * s);
+    const bleed = Math.ceil(Math.max(w, h) * 0.035);
+    if (this.capture) {
+      this.capture.resize(w, h);
+    } else {
+      this.clawsLeft.setPosition(-bleed, cy).setDisplaySize(cx + bleed * 2, h + bleed * 2);
+      this.clawsRight.setPosition(w + bleed, cy).setDisplaySize(cx + bleed * 2, h + bleed * 2);
+    }
     this.resultsContainer.setPosition(cx, cy).setScale(s);
   }
 
   createResultsUI(distance, time, best, isRecord) {
     const card = this.add.graphics();
-    card.fillStyle(COLORS.ASPHALT_BLACK, 0.92);
-    card.fillRoundedRect(-280, -230, 560, 470, 12);
-    card.lineStyle(3, COLORS.ALARM_RED, 1);
-    card.strokeRoundedRect(-280, -230, 560, 470, 12);
+    drawPanel(card, 0, 0, 480, 504);
 
-    const title = this.add.text(0, -170, '¡TE HAN ATRAPADO!', {
-      fontFamily: FONT, fontSize: '44px', fontStyle: '900', color: COLORS.STR.ALARM_RED,
-      stroke: COLORS.STR.ASPHALT_BLACK, strokeThickness: 8
+    const skull = this.add.graphics();
+    const pixels = [
+      '...######...', '..########..', '.##########.', '############',
+      '##...##...##', '##...##...##', '.####..####.', '..########..',
+      '...#.#.#....', '...#####....'
+    ];
+    skull.fillStyle(MENU_TONES.AMBER, 1);
+    pixels.forEach((line, y) => [...line].forEach((pixel, x) => {
+      if (pixel === '#') skull.fillRect(x * 5 - 30, y * 5 - 220, 5, 5);
+    }));
+
+    const title = this.add.text(0, -132, 'LNX TE ATRAPÓ', {
+      fontFamily: FONT, fontSize: '32px', fontStyle: 'bold', color: MENU_TONES.STR.IVORY
     }).setOrigin(0.5);
 
-    const sub = this.add.text(0, -120, 'Las sombras de la noche te alcanzaron...', {
-      fontFamily: FONT, fontSize: '16px', color: COLORS.STR.METALLIC_GRAY
+    const distLabel = this.add.text(0, -75, 'DISTANCIA RECORRIDA', {
+      fontFamily: FONT, fontSize: '14px', color: MENU_TONES.STR.MUTED
+    }).setOrigin(0.5);
+    const distVal = this.add.text(0, -35, `${distance} m`, {
+      fontFamily: FONT, fontSize: '42px', fontStyle: 'bold', color: MENU_TONES.STR.AMBER
+    }).setOrigin(0.5);
+    const timeVal = this.add.text(0, 20, `Tiempo   ${time} s`, {
+      fontFamily: FONT, fontSize: '16px', color: MENU_TONES.STR.MUTED
+    }).setOrigin(0.5);
+    const bestVal = this.add.text(0, 53, isRecord ? 'NUEVO RÉCORD' : `Récord   ${best} m`, {
+      fontFamily: FONT, fontSize: '16px',
+      color: isRecord ? MENU_TONES.STR.AMBER : MENU_TONES.STR.MUTED
     }).setOrigin(0.5);
 
-    const distLabel = this.add.text(0, -70, 'DISTANCIA RECORRIDA', {
-      fontFamily: FONT, fontSize: '14px', fontStyle: '700', color: COLORS.STR.METALLIC_GRAY
-    }).setOrigin(0.5);
-
-    const distVal = this.add.text(0, -35, `${distance} METROS`, {
-      fontFamily: FONT, fontSize: '38px', fontStyle: '900', color: COLORS.STR.WARM_ORANGE
-    }).setOrigin(0.5);
-
-    const timeVal = this.add.text(0, 10, `Tiempo sobrevivido: ${time}s`, {
-      fontFamily: FONT, fontSize: '16px', color: COLORS.STR.METALLIC_GRAY
-    }).setOrigin(0.5);
-
-    const bestVal = this.add.text(0, 40, isRecord ? '🏆 ¡NUEVO RÉCORD!' : `Récord: ${best} m`, {
-      fontFamily: FONT, fontSize: '18px', fontStyle: '900',
-      color: isRecord ? COLORS.STR.ENERGY_GREEN : COLORS.STR.METALLIC_GRAY
-    }).setOrigin(0.5);
-
-    this.restartBtn = createComicButton(this, 0, 105, 'REINTENTAR ESCAPE [R]', COLORS.NEON_CYAN, () => this.restartGame(), { width: 360, height: 48, fontSize: 16 });
-    this.menuBtn = createComicButton(this, 0, 170, 'MENÚ PRINCIPAL [ESC]', COLORS.METALLIC_GRAY, () => this.gotoMenu(), { width: 360, height: 48, fontSize: 16 });
-
-    this.resultsContainer.add([card, title, sub, distLabel, distVal, timeVal, bestVal, this.restartBtn, this.menuBtn]);
+    this.restartBtn = createComicButton(this, 0, 124, 'REINTENTAR [R]', MENU_TONES.AMBER, () => this.restartGame(), { width: 336, height: 46, fontSize: 16 });
+    this.menuBtn = createComicButton(this, 0, 184, 'MENÚ PRINCIPAL [ESC]', MENU_TONES.MUTED, () => this.gotoMenu(), { width: 336, height: 46, fontSize: 16 });
+    this.resultsContainer.add([card, skull, title, distLabel, distVal, timeVal, bestVal, this.restartBtn, this.menuBtn]);
   }
 
   restartGame() {
     if (this.leaving) return;
     this.leaving = true;
-    this.audio.playShortcut();
+    this.audio.playUiMove();
     this.scene.start('GameScene');
   }
 
   gotoMenu() {
     if (this.leaving) return;
     this.leaving = true;
-    this.audio.playShortcut();
+    this.audio.playUiMove();
     this.scene.start('MenuScene');
   }
 }

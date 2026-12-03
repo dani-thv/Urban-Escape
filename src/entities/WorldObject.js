@@ -1,9 +1,10 @@
 import Phaser from 'phaser';
-import { GAME_CONSTANTS, ASSET_KEYS, COLORS, OBJECT_SIZES } from '../config/GameConfig.js';
+import { GAME_CONSTANTS, ASSET_KEYS, OBJECT_SIZES } from '../config/GameConfig.js';
 import { settings } from '../config/Settings.js';
 import { PerspectiveEngine } from '../systems/PerspectiveEngine.js';
 
 export const OBJECT_TYPES = {
+  CAR: 'CAR',
   BARRIER_JUMP: 'BARRIER_JUMP',
   FOOD_STAND_DUCK: 'FOOD_STAND_DUCK',
   SHORTCUT: 'SHORTCUT',
@@ -55,6 +56,7 @@ export class WorldObject {
   spawn(laneIndex, z = GAME_CONSTANTS.SPAWN_Z) {
     this.laneIndex = laneIndex;
     this.z = z;
+    this.previousZ = z;
     this.worldY = this.baseY;
     this.hoverPhase = Math.random() * Math.PI * 2;
     this.despawned = false;
@@ -80,6 +82,8 @@ export class WorldObject {
 
   getSize(type) {
     switch (type) {
+      case OBJECT_TYPES.CAR:
+        return OBJECT_SIZES.CAR;
       case OBJECT_TYPES.FOOD_STAND_DUCK:
         return OBJECT_SIZES.STAND;
       case OBJECT_TYPES.SHORTCUT:
@@ -93,6 +97,8 @@ export class WorldObject {
 
   getTextureKey(type) {
     switch (type) {
+      case OBJECT_TYPES.CAR:
+        return 'wrecked_car';
       case OBJECT_TYPES.BARRIER_JUMP:
         return ASSET_KEYS.IMAGES.OBS_JUMP;
       case OBJECT_TYPES.FOOD_STAND_DUCK:
@@ -109,7 +115,11 @@ export class WorldObject {
   update(deltaSeconds, playerSpeed) {
     if (this.despawned) return;
 
-    // Advance towards camera
+    if (this.z < GAME_CONSTANTS.DESPAWN_Z) {
+      this.despawned = true;
+      return;
+    }
+    this.previousZ = this.z;
     this.z -= playerSpeed * deltaSeconds;
 
     this.hoverPhase += deltaSeconds * 4;
@@ -119,9 +129,6 @@ export class WorldObject {
       this.worldY = this.baseY + Math.sin(this.hoverPhase) * 10;
     }
 
-    if (this.z < GAME_CONSTANTS.DESPAWN_Z) {
-      this.despawned = true;
-    }
   }
 
   render(playerX, cameraY) {
@@ -180,16 +187,13 @@ export class WorldObject {
 
     const { width, height } = this.size;
     if (g.depth !== depth) g.setDepth(depth);
-    g.fillStyle(COLORS.NEON_CYAN, alpha);
+    g.fillStyle(0x8e9b95, alpha * 0.62);
 
     for (let i = 0; i < count; i++) {
       const rise = (this.hoverPhase * 0.18 + i / count) % 1;
       const offsetX = (((i * 37) % count) / (count - 1) - 0.5) * width * 0.8;
-      g.fillCircle(
-        proj.x + offsetX * proj.scale,
-        proj.y - rise * height * proj.scale,
-        Math.max(1, 4 * proj.scale * (1 - rise * 0.6))
-      );
+      const size = Math.max(1, Math.round(4 * proj.scale * (1 - rise * 0.6)));
+      g.fillRect(proj.x + offsetX * proj.scale, proj.y - rise * height * proj.scale, size, size);
     }
   }
 
@@ -204,7 +208,7 @@ export class WorldObject {
     }
 
     // Must be in close Z range to the player's camera
-    const isCloseZ = this.z <= GAME_CONSTANTS.COLLISION_Z_THRESHOLD && this.z >= (GAME_CONSTANTS.Z_MIN - 5);
+    const isCloseZ = this.z <= GAME_CONSTANTS.COLLISION_Z_THRESHOLD && this.previousZ >= GAME_CONSTANTS.Z_MIN - 5;
     if (!isCloseZ) {
       return NO_COLLISION;
     }
@@ -218,6 +222,10 @@ export class WorldObject {
 
     // Lane match! Now check vertical dodging mechanics per object type
     switch (this.type) {
+      case OBJECT_TYPES.CAR:
+        this.collected = true;
+        return { collided: true, type: this.type, action: 'damage', damage: GAME_CONSTANTS.CAR_DAMAGE };
+
       case OBJECT_TYPES.BARRIER_JUMP: {
         // Low barrier: dodged if the player jumped high enough
         if (player.isJumping && player.jumpHeight > 75) {

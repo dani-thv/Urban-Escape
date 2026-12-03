@@ -7,6 +7,8 @@ import { settings } from '../config/Settings.js';
  * exist, and creating one per scene leaked a context on every menu visit.
  * Routing: sources -> musicBus / sfxBus -> master -> destination.
  */
+const SFX_TRIM = 0.52;
+
 const shared = {
   ctx: null,
   master: null,
@@ -20,7 +22,7 @@ function applyVolumes() {
   const t = shared.ctx.currentTime;
   shared.master.gain.setTargetAtTime(settings.get('masterVolume'), t, 0.02);
   shared.musicBus.gain.setTargetAtTime(settings.get('musicVolume'), t, 0.02);
-  shared.sfxBus.gain.setTargetAtTime(settings.get('sfxVolume'), t, 0.02);
+  shared.sfxBus.gain.setTargetAtTime(settings.get('sfxVolume') * SFX_TRIM, t, 0.02);
 }
 
 function getSharedAudio() {
@@ -83,7 +85,7 @@ export class AudioManager {
 
   /** Phaser sounds go through Phaser's own mixer, so scale them by hand. */
   sfxVolume(base) {
-    return base * settings.get('masterVolume') * settings.get('sfxVolume');
+    return base * settings.get('masterVolume') * settings.get('sfxVolume') * SFX_TRIM;
   }
 
   musicVolume(base) {
@@ -97,7 +99,119 @@ export class AudioManager {
     }
   }
 
+  startMusic(theme) {
+    const ctx = shared.ctx;
+    if (!ctx || this.musicTimer) return;
+    this.ensureAudioContext();
+
+    const running = theme === 'run';
+    const seconds = running ? 0.135 : 0.23;
+    const score = ctx.createGain();
+    const quiet = ctx.createGain();
+    const pursuit = ctx.createGain();
+    score.gain.value = running ? 0.63 : 0.49;
+    pursuit.gain.value = 0;
+    quiet.connect(score);
+    pursuit.connect(score);
+    score.connect(shared.musicBus);
+    this.scoreBus = score;
+    this.quietBus = quiet;
+    this.pursuitBus = pursuit;
+    this.pursuitMix = 0;
+    let step = 0;
+    let next = ctx.currentTime + 0.04;
+
+    const note = (output, pitch, shape, time, length, volume, cents = 0, attack = 0.009) => {
+      const oscillator = ctx.createOscillator();
+      const envelope = ctx.createGain();
+      oscillator.type = shape;
+      oscillator.frequency.value = 440 * 2 ** ((pitch - 69) / 12);
+      oscillator.detune.value = cents;
+      envelope.gain.setValueAtTime(0.001, time);
+      envelope.gain.linearRampToValueAtTime(volume, time + attack);
+      envelope.gain.exponentialRampToValueAtTime(0.001, time + length);
+      oscillator.connect(envelope).connect(output);
+      oscillator.start(time);
+      oscillator.stop(time + length);
+    };
+
+    const roots = [33, 33, 36, 32, 33, 39, 35, 32];
+    const menuNotes = [69, null, 72, null, 75, 71, null, 64, null, 68, 62, null, 63, null, 70, 58];
+    const streetRoots = [33, 33, 29, 29, 36, 35, 32, 32, 33, 33, 38, 38, 34, 34, 32, 32];
+    const streetMotifs = [
+      [[3, 64], [10, 63]], [[5, 57]], [[2, 60], [13, 61]], [[8, 56]],
+      [[0, 63], [11, 67]], [[4, 61], [13, 54]], [[3, 56], [9, 59]], [[12, 51]],
+      [[2, 64], [9, 63], [14, 57]], [[6, 65]], [[1, 62], [12, 61]], [[7, 55]],
+      [[2, 58], [10, 60]], [[4, 66], [11, 65]], [[1, 56], [13, 51]], [[8, 52]]
+    ];
+
+    const schedule = () => {
+      if (ctx.state !== 'running' || this.musicPaused) return;
+      next = Math.max(next, ctx.currentTime + 0.015);
+      while (next < ctx.currentTime + 0.12) {
+        const beat = step % 8;
+        const root = roots[Math.floor(step / 8) % roots.length];
+        const pitch = menuNotes[step % menuNotes.length];
+        if (!running) {
+          if (beat === 0) note(quiet, root, 'triangle', next, seconds * 3, 0.24);
+          if (pitch !== null && beat !== 5) note(quiet, pitch - 12, 'square', next, seconds * 1.3, 0.075, 6);
+        } else {
+          const bar = Math.floor(step / 16) % streetRoots.length;
+          const position = step % 16;
+          if (this.pursuitMix < 0.99) {
+            if (position === 0) {
+              note(quiet, streetRoots[bar], 'triangle', next, 1.7, 0.21, -8, 0.17);
+              note(quiet, streetRoots[bar] + (bar % 4 === 3 ? 13 : 19), 'triangle', next, 1.42, 0.064, 14, 0.28);
+            }
+            for (const [onset, tone] of streetMotifs[bar]) {
+              if (position === onset) note(quiet, tone, 'square', next, 0.35, 0.046, bar % 2 ? -22 : 11, 0.025);
+              if (position === onset + 2) note(quiet, tone, 'triangle', next, 0.21, 0.035, -19);
+            }
+          }
+          if (this.pursuitMix > 0) {
+            const streetRoot = streetRoots[bar];
+            if (beat % 2 === 0) {
+              note(pursuit, streetRoot, 'triangle', next, seconds * 1.45, 0.24, -8);
+            }
+            if (beat === 0) {
+              const interval = bar % 4 === 3 ? 13 : 19;
+              note(pursuit, streetRoot + interval, 'triangle', next, seconds * 5, 0.064, 14, 0.09);
+            }
+            for (const [onset, tone] of streetMotifs[bar]) {
+              if (beat === Math.floor(onset / 2)) {
+                const offset = onset % 2 * seconds * 0.5;
+                note(pursuit, tone, 'square', next + offset, 0.17, 0.061, bar % 2 ? -22 : 11);
+              }
+              if (beat === Math.floor(onset / 2) + 1) {
+                note(pursuit, tone, 'triangle', next, 0.12, 0.038, -19);
+              }
+            }
+            if (beat === 3 || beat === 7) {
+              note(pursuit, streetRoot + 12, 'sawtooth', next, 0.085, 0.067, -45);
+            }
+          }
+        }
+        step++;
+        next += seconds;
+      }
+    };
+    this.musicTimer = window.setInterval(schedule, 35);
+  }
+
+  stopMusic() {
+    if (!this.musicTimer) return;
+    window.clearInterval(this.musicTimer);
+    this.musicTimer = null;
+    this.scoreBus.disconnect();
+    this.quietBus.disconnect();
+    this.pursuitBus.disconnect();
+    this.scoreBus = null;
+    this.quietBus = null;
+    this.pursuitBus = null;
+  }
+
   startAmbient() {
+    this.startMusic('run');
     this.ensureAudioContext();
 
     if (this.hasPhaserAudio && this.scene.cache.audio.has(ASSET_KEYS.AUDIO.GROWL)) {
@@ -114,6 +228,7 @@ export class AudioManager {
   }
 
   stopAmbient() {
+    this.stopMusic();
     if (this.growlSound) {
       this.growlSound.stop();
       this.growlSound.destroy();
@@ -124,6 +239,10 @@ export class AudioManager {
 
   /** Silences the growl without tearing it down (used by the pause menu). */
   setAmbientPaused(paused) {
+    this.musicPaused = paused;
+    if (this.scoreBus) {
+      this.scoreBus.gain.setTargetAtTime(paused ? 0 : 0.63, shared.ctx.currentTime, 0.025);
+    }
     if (this.growlSound) {
       if (paused) this.growlSound.pause();
       else this.growlSound.resume();
@@ -200,8 +319,27 @@ export class AudioManager {
     }
   }
 
-  update(deltaSeconds, playerSpeed, monsterDistance) {
+  update(deltaSeconds, playerSpeed, monsterDistance, fissureTime = 0) {
+    if (fissureTime > 0) {
+      this.breathTimer = (this.breathTimer ?? 0) - deltaSeconds;
+      if (this.breathTimer <= 0) {
+        this.playPanicBreath(fissureTime > 0.45);
+        this.breathTimer = fissureTime > 0.45 ? 0.33 : 0.51;
+      }
+    } else {
+      this.breathTimer = 0;
+    }
     const ctx = shared.ctx;
+
+    if (this.pursuitBus && ctx) {
+      const mix = Phaser.Math.Linear(0, 1, Phaser.Math.Clamp((52 - monsterDistance) / 22, 0, 1));
+      const rounded = Math.round(mix * 20) / 20;
+      if (rounded !== this.pursuitMix) {
+        this.pursuitMix = rounded;
+        this.quietBus.gain.setTargetAtTime(1 - rounded, ctx.currentTime, 0.2);
+        this.pursuitBus.gain.setTargetAtTime(rounded, ctx.currentTime, 0.2);
+      }
+    }
 
     // 1. Reactive Monster Volume & Pitch based on proximity (monsterDistance: 100 max -> 0 caught)
     const dangerRatio = Phaser.Math.Clamp(1 - (monsterDistance / GAME_CONSTANTS.MAX_MONSTER_DISTANCE), 0, 1);
@@ -210,7 +348,7 @@ export class AudioManager {
       this.growlSound.setVolume(this.musicVolume(Phaser.Math.Linear(0.05, 0.95, dangerRatio)));
       this.growlSound.setRate(Phaser.Math.Linear(0.85, 1.35, dangerRatio));
     } else if (this.growlGain && ctx) {
-      const targetGain = Phaser.Math.Linear(0.02, 0.40, Math.pow(dangerRatio, 1.5));
+      const targetGain = Phaser.Math.Linear(0.008, 0.21, Math.pow(dangerRatio, 1.5));
       this.growlGain.gain.setTargetAtTime(targetGain, ctx.currentTime, 0.1);
 
       if (this.growlFilter) {
@@ -220,7 +358,7 @@ export class AudioManager {
     }
 
     // 2. Reactive Footsteps rhythmic playback
-    const speedRatio = playerSpeed / GAME_CONSTANTS.BASE_SPEED;
+    const speedRatio = Math.max(0.1, playerSpeed / GAME_CONSTANTS.BASE_SPEED);
     const stepInterval = this.baseStepInterval / speedRatio;
 
     this.stepTimer -= deltaSeconds;
@@ -301,7 +439,7 @@ export class AudioManager {
     this.ensureAudioContext();
 
     if (this.hasPhaserAudio && this.scene.cache.audio.has(ASSET_KEYS.AUDIO.HEAL)) {
-      this.scene.sound.play(ASSET_KEYS.AUDIO.HEAL, { volume: this.sfxVolume(0.7) });
+      this.scene.sound.play(ASSET_KEYS.AUDIO.HEAL, { volume: this.sfxVolume(0.28) });
       return;
     }
 
@@ -318,7 +456,7 @@ export class AudioManager {
         osc.type = 'sine';
         osc.frequency.setValueAtTime(freq, t + idx * 0.05);
 
-        gain.gain.setValueAtTime(0.2, t + idx * 0.05);
+        gain.gain.setValueAtTime(0.080, t + idx * 0.05);
         gain.gain.exponentialRampToValueAtTime(0.001, t + idx * 0.05 + 0.22);
 
         osc.connect(gain);
@@ -336,7 +474,7 @@ export class AudioManager {
     this.ensureAudioContext();
 
     if (this.hasPhaserAudio && this.scene.cache.audio.has(ASSET_KEYS.AUDIO.SHORTCUT)) {
-      this.scene.sound.play(ASSET_KEYS.AUDIO.SHORTCUT, { volume: this.sfxVolume(0.75) });
+      this.scene.sound.play(ASSET_KEYS.AUDIO.SHORTCUT, { volume: this.sfxVolume(0.30) });
       return;
     }
 
@@ -352,7 +490,7 @@ export class AudioManager {
       osc.frequency.setValueAtTime(300, t);
       osc.frequency.exponentialRampToValueAtTime(1400, t + 0.35);
 
-      gain.gain.setValueAtTime(0.22, t);
+      gain.gain.setValueAtTime(0.085, t);
       gain.gain.exponentialRampToValueAtTime(0.01, t + 0.4);
 
       osc.connect(gain);
@@ -376,7 +514,7 @@ export class AudioManager {
       const gain = ctx.createGain();
       osc.type = 'square';
       osc.frequency.setValueAtTime(660, t);
-      gain.gain.setValueAtTime(0.05, t);
+      gain.gain.setValueAtTime(0.028, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
       osc.connect(gain);
       gain.connect(shared.sfxBus);
@@ -384,6 +522,141 @@ export class AudioManager {
       osc.stop(t + 0.06);
     } catch (e) {
       // Ignored
+    }
+  }
+
+  playPanicBreath(hard) {
+    const ctx = shared.ctx;
+    if (!ctx || !shared.noiseBuffer) return;
+    const t = ctx.currentTime;
+    const length = hard ? 0.25 : 0.36;
+    const noise = ctx.createBufferSource();
+    const breath = ctx.createBiquadFilter();
+    const envelope = ctx.createGain();
+    noise.buffer = shared.noiseBuffer;
+    noise.loop = true;
+    breath.type = 'bandpass';
+    breath.frequency.setValueAtTime(hard ? 680 : 490, t);
+    breath.frequency.exponentialRampToValueAtTime(230, t + length);
+    envelope.gain.setValueAtTime(0.001, t);
+    envelope.gain.linearRampToValueAtTime(hard ? 0.22 : 0.16, t + 0.07);
+    envelope.gain.exponentialRampToValueAtTime(0.001, t + length);
+    noise.connect(breath).connect(envelope).connect(shared.sfxBus);
+    noise.start(t);
+    noise.stop(t + length);
+
+    this.playHeartbeat(0.18);
+  }
+
+  playCaptureBreath(panic) {
+    const ctx = shared.ctx;
+    if (!ctx || !shared.noiseBuffer) return;
+    const t = ctx.currentTime;
+    const length = 0.72 - panic * 0.34;
+    const turn = t + length * 0.44;
+    const noise = ctx.createBufferSource();
+    const mouth = ctx.createBiquadFilter();
+    const chest = ctx.createBiquadFilter();
+    const envelope = ctx.createGain();
+    noise.buffer = shared.noiseBuffer;
+    noise.loop = true;
+    mouth.type = 'bandpass';
+    mouth.Q.value = 0.62;
+    mouth.frequency.setValueAtTime(570, t);
+    mouth.frequency.exponentialRampToValueAtTime(1520 + panic * 520, turn);
+    mouth.frequency.exponentialRampToValueAtTime(460, t + length);
+    chest.type = 'bandpass';
+    chest.frequency.value = 280;
+    chest.Q.value = 0.9;
+    envelope.gain.setValueAtTime(0.001, t);
+    envelope.gain.linearRampToValueAtTime(0.38 + panic * 0.13, turn - 0.03);
+    envelope.gain.exponentialRampToValueAtTime(0.035, turn);
+    envelope.gain.linearRampToValueAtTime(0.43 + panic * 0.12, turn + 0.06);
+    envelope.gain.exponentialRampToValueAtTime(0.001, t + length);
+    noise.connect(mouth).connect(envelope);
+    noise.connect(chest).connect(envelope);
+    envelope.connect(shared.sfxBus);
+    noise.start(t, Math.random() * 0.2);
+    noise.stop(t + length);
+  }
+
+  playRoadCrack(pan) {
+    const ctx = shared.ctx;
+    if (!ctx || !shared.noiseBuffer) return;
+    const t = ctx.currentTime;
+    const output = ctx.createGain();
+    const stereo = ctx.createStereoPanner?.();
+    if (stereo) {
+      stereo.pan.value = Phaser.Math.Clamp(pan, -1, 1);
+      output.connect(stereo).connect(shared.sfxBus);
+    } else {
+      output.connect(shared.sfxBus);
+    }
+
+    // An initial fracture, followed by a lower burst and small fragments.
+    for (const [offset, frequency, length, level] of [
+      [0, 1350, 0.11, 0.52], [0.04, 185, 0.36, 0.65], [0.12, 850, 0.17, 0.38],
+      [0.21, 1150, 0.10, 0.23], [0.29, 720, 0.13, 0.17]
+    ]) {
+      const start = t + offset;
+      const noise = ctx.createBufferSource();
+      const filter = ctx.createBiquadFilter();
+      const envelope = ctx.createGain();
+      noise.buffer = shared.noiseBuffer;
+      noise.loop = true;
+      filter.type = 'bandpass';
+      filter.Q.value = 0.55;
+      filter.frequency.setValueAtTime(frequency, start);
+      filter.frequency.exponentialRampToValueAtTime(frequency * 0.48, start + length);
+      envelope.gain.setValueAtTime(0.001, start);
+      envelope.gain.linearRampToValueAtTime(level, start + 0.008);
+      envelope.gain.exponentialRampToValueAtTime(0.001, start + length);
+      noise.connect(filter).connect(envelope).connect(output);
+      noise.start(start, Math.random() * 0.2);
+      noise.stop(start + length);
+    }
+  }
+
+  playTentacleStrain(strain) {
+    const ctx = shared.ctx;
+    if (!ctx || !shared.noiseBuffer) return;
+    const t = ctx.currentTime;
+    const length = 0.58 + strain * 0.40;
+    const friction = ctx.createBufferSource();
+    const resonance = ctx.createBiquadFilter();
+    const envelope = ctx.createGain();
+    friction.buffer = shared.noiseBuffer;
+    friction.loop = true;
+    friction.playbackRate.setValueAtTime(0.44 + strain * 0.38, t);
+    friction.playbackRate.exponentialRampToValueAtTime(0.3, t + length);
+    resonance.type = 'bandpass';
+    resonance.Q.value = 2.8;
+    resonance.frequency.setValueAtTime(170, t);
+    resonance.frequency.exponentialRampToValueAtTime(440 + strain * 340, t + 0.3);
+    resonance.frequency.exponentialRampToValueAtTime(125, t + length);
+    envelope.gain.setValueAtTime(0.002, t);
+    envelope.gain.linearRampToValueAtTime(0.22 + strain * 0.29, t + 0.23);
+    envelope.gain.exponentialRampToValueAtTime(0.001, t + length);
+    friction.connect(resonance).connect(envelope).connect(shared.sfxBus);
+    friction.start(t);
+    friction.stop(t + length);
+  }
+
+  playHeartbeat(level) {
+    const ctx = shared.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    for (const offset of [0, 0.115]) {
+      const beatTime = t + offset;
+      const beat = ctx.createOscillator();
+      const gain = ctx.createGain();
+      beat.frequency.setValueAtTime(82, beatTime);
+      beat.frequency.exponentialRampToValueAtTime(44, beatTime + 0.11);
+      gain.gain.setValueAtTime(offset ? level * 0.56 : level, beatTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, beatTime + 0.11);
+      beat.connect(gain).connect(shared.sfxBus);
+      beat.start(beatTime);
+      beat.stop(beatTime + 0.12);
     }
   }
 
@@ -397,47 +670,66 @@ export class AudioManager {
 
     const ctx = shared.ctx;
     if (!ctx) return;
-    try {
-      const t = ctx.currentTime;
-      // Low sinister boom + screech
-      const boom = ctx.createOscillator();
-      const boomGain = ctx.createGain();
+    const t = ctx.currentTime;
+    const duration = 0.82;
+    const noise = ctx.createBufferSource();
+    noise.buffer = shared.noiseBuffer;
+    noise.loop = true;
 
-      boom.type = 'triangle';
-      boom.frequency.setValueAtTime(160, t);
-      boom.frequency.exponentialRampToValueAtTime(25, t + 0.6);
-
-      boomGain.gain.setValueAtTime(0.7, t);
-      boomGain.gain.exponentialRampToValueAtTime(0.001, t + 0.65);
-
-      boom.connect(boomGain);
-      boomGain.connect(shared.sfxBus);
-
-      boom.start(t);
-      boom.stop(t + 0.7);
-
-      // Harsh dissonance
-      const scream = ctx.createOscillator();
-      const screamGain = ctx.createGain();
-      scream.type = 'sawtooth';
-      scream.frequency.setValueAtTime(450, t);
-      scream.frequency.linearRampToValueAtTime(200, t + 0.5);
-
-      screamGain.gain.setValueAtTime(0.4, t);
-      screamGain.gain.exponentialRampToValueAtTime(0.01, t + 0.5);
-
-      scream.connect(screamGain);
-      screamGain.connect(shared.sfxBus);
-
-      scream.start(t);
-      scream.stop(t + 0.55);
-    } catch (e) {
-      console.warn(e);
+    const voice = ctx.createOscillator();
+    const throat = ctx.createOscillator();
+    const flutter = ctx.createOscillator();
+    for (const [source, tuning] of [[voice, 1], [throat, 0.47]]) {
+      source.type = 'sawtooth';
+      source.frequency.setValueAtTime(112 * tuning, t);
+      source.frequency.exponentialRampToValueAtTime(194 * tuning, t + 0.16);
+      source.frequency.exponentialRampToValueAtTime(63 * tuning, t + duration);
+      source.start(t);
+      source.stop(t + duration);
     }
+
+    flutter.frequency.value = 33;
+    const rasp = ctx.createGain();
+    rasp.gain.value = 44;
+    flutter.connect(rasp).connect(voice.frequency);
+    flutter.start(t);
+    flutter.stop(t + duration);
+
+    const output = ctx.createGain();
+    output.gain.setValueAtTime(0.001, t);
+    output.gain.linearRampToValueAtTime(0.53, t + 0.04);
+    output.gain.setValueAtTime(0.46, t + 0.19);
+    output.gain.exponentialRampToValueAtTime(0.001, t + duration);
+    output.connect(shared.sfxBus);
+
+    // Moving vocal resonances give the noise and oscillators a shared throat.
+    for (const [start, peak, end, q] of [[350, 710, 230, 1.15], [940, 1840, 570, 2.4]]) {
+      const formant = ctx.createBiquadFilter();
+      formant.type = 'bandpass';
+      formant.Q.value = q;
+      formant.frequency.setValueAtTime(start, t);
+      formant.frequency.exponentialRampToValueAtTime(peak, t + 0.18);
+      formant.frequency.exponentialRampToValueAtTime(end, t + duration);
+      noise.connect(formant);
+      voice.connect(formant);
+      throat.connect(formant);
+      formant.connect(output);
+    }
+    noise.start(t);
+    noise.stop(t + duration);
+    this.captureVoice = output;
+    noise.onended = () => this.stopCaptureVoice();
+  }
+
+  stopCaptureVoice() {
+    if (!this.captureVoice) return;
+    this.captureVoice.disconnect();
+    this.captureVoice = null;
   }
 
   /** Stops this scene's sounds. The shared AudioContext stays alive for the next scene. */
   destroy() {
+    this.stopCaptureVoice();
     this.stopAmbient();
   }
 }
