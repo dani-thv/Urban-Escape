@@ -15,7 +15,7 @@ const config = {
   parent: 'game-container',
   width: GAME_CONSTANTS.WIDTH,
   height: GAME_CONSTANTS.HEIGHT,
-  backgroundColor: '#0D1117',
+  backgroundColor: '#0b0b0b',
   pixelArt: true,
   render: {
     antialias: false,

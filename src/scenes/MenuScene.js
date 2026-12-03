@@ -47,6 +47,11 @@ export class MenuScene extends Phaser.Scene {
       this.input.off('pointerdown', startMusic);
       this.audio.destroy();
     });
+
+    const loading = document.getElementById('game-loading');
+    if (loading) {
+      this.game.events.once(Phaser.Core.Events.POST_RENDER, () => loading.remove());
+    }
   }
 
   createChoice(label, activate) {

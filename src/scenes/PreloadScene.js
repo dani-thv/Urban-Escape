@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { COLORS, ASSET_KEYS, OBJECT_SIZES } from '../config/GameConfig.js';
+import { ASSET_KEYS, OBJECT_SIZES } from '../config/GameConfig.js';
 
 /**
  * Keys of the asset files that exist in public/assets. Add a key here when you
@@ -15,8 +15,6 @@ export class PreloadScene extends Phaser.Scene {
   }
 
   preload() {
-    this.createLoadingUI();
-
     // Track failed asset keys so we generate procedural fallbacks
     this.failedTextures = new Set();
     this.loadedTextures = new Set();
@@ -35,40 +33,6 @@ export class PreloadScene extends Phaser.Scene {
 
     // Attempt to load external assets from public directory
     this.loadAssetsFromDisk();
-  }
-
-  createLoadingUI() {
-    const WIDTH = this.scale.width;
-    const HEIGHT = this.scale.height;
-
-    const bg = this.add.rectangle(WIDTH / 2, HEIGHT / 2, WIDTH, HEIGHT, COLORS.ASPHALT_BLACK);
-
-    const title = this.add.text(WIDTH / 2, HEIGHT / 2 - 80, 'ESCAPE LNX', {
-      fontFamily: 'monospace',
-      fontSize: '44px',
-      fontStyle: '900',
-      color: COLORS.STR.NEON_CYAN,
-      stroke: COLORS.STR.ASPHALT_BLACK,
-      strokeThickness: 6
-    }).setOrigin(0.5);
-
-    const subtitle = this.add.text(WIDTH / 2, HEIGHT / 2 - 30, 'CARGANDO CIUDAD NOCTURNA...', {
-      fontFamily: 'monospace',
-      fontSize: '16px',
-      color: COLORS.STR.METALLIC_GRAY
-    }).setOrigin(0.5);
-
-    const progressBox = this.add.graphics();
-    progressBox.lineStyle(3, COLORS.METALLIC_GRAY, 1);
-    progressBox.strokeRect(WIDTH / 2 - 180, HEIGHT / 2 + 30, 360, 24);
-
-    const progressBar = this.add.graphics();
-
-    this.load.on('progress', (value) => {
-      progressBar.clear();
-      progressBar.fillStyle(COLORS.NEON_CYAN, 1);
-      progressBar.fillRect(WIDTH / 2 - 176, HEIGHT / 2 + 34, 352 * value, 16);
-    });
   }
 
   loadAssetsFromDisk() {
@@ -157,9 +121,7 @@ export class PreloadScene extends Phaser.Scene {
       });
     }
 
-    this.time.delayedCall(200, () => {
-      this.scene.start('MenuScene');
-    });
+    this.scene.start('MenuScene');
   }
 
   cleanLoadedAssetsMagenta() {
