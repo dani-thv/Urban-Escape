@@ -6,6 +6,8 @@ import { ChaseSystem } from '../systems/ChaseSystem.js';
 import { SpawnerSystem } from '../systems/SpawnerSystem.js';
 import { AudioManager } from '../systems/AudioManager.js';
 import { FISSURE } from '../entities/RoadFissure.js';
+import { ROAD_HOLE } from '../entities/RoadHole.js';
+import { UndergroundRun } from '../systems/UndergroundRun.js';
 import { PlayerState } from '../entities/PlayerState.js';
 import { InputManager } from '../input/InputManager.js';
 import { BackgroundEffects } from '../systems/BackgroundEffects.js';
@@ -31,6 +33,7 @@ export class GameScene extends Phaser.Scene {
     this.inputManager = new InputManager(this);
     this.audioManager = new AudioManager(this);
     this.isGameOver = false;
+    this.underground = null;
 
     // Road animation offset
     this.roadZOffset = 0;
@@ -55,7 +58,7 @@ export class GameScene extends Phaser.Scene {
     this.audioManager.startAmbient();
 
     // 5. Launch HUD overlay scene in parallel
-    this.scene.launch('HUDScene', { chaseSystem: this.chaseSystem });
+    this.scene.launch('HUDScene', { chaseSystem: this.chaseSystem, getUnderground: () => this.underground });
 
     // 6. Pause handling: resume event comes from PauseScene
     this.events.on(Phaser.Scenes.Events.RESUME, this.onResume, this);
@@ -79,6 +82,14 @@ export class GameScene extends Phaser.Scene {
     }
 
 
+    if (this.underground) {
+      this.chaseSystem.elapsedTime += deltaSeconds;
+      const outcome = this.underground.update(deltaSeconds, actions);
+      if (outcome === 'surface') this.returnToStreet();
+      if (outcome === 'caught') this.triggerGameOver('underground');
+      return;
+    }
+
     // 2. Update Player Entity & Movement
     this.playerState.update(deltaSeconds, this.chaseSystem.playerSpeed, actions);
 
@@ -95,6 +106,7 @@ export class GameScene extends Phaser.Scene {
 
     // 6. Render & Check Collisions for all Active World Objects
     this.processObjectsAndCollisions(deltaSeconds);
+    if (this.underground) return;
 
     // 7. Reactive Audio Feedback
     this.audioManager.update(
@@ -216,10 +228,20 @@ export class GameScene extends Phaser.Scene {
       // Render projected sprite
       obj.render(playerX, cameraY);
 
+      if (obj.type === ROAD_HOLE) {
+        if (obj.consumeOpenSound()) {
+          this.audioManager.playHoleOpening((obj.laneIndex - playerX / GAME_CONSTANTS.LANE_WIDTH) * 0.55);
+        }
+        if (obj.catches(this.playerState)) {
+          this.enterUnderground();
+          return;
+        }
+        continue;
+      }
+
       if (obj.type === FISSURE) {
         if (obj.consumeCrackSound()) {
-          const playerLane = playerX / GAME_CONSTANTS.LANE_WIDTH;
-          this.audioManager.playRoadCrack((obj.laneIndex - playerLane) * 0.55);
+          this.audioManager.playRoadCrack((obj.laneIndex - playerX / GAME_CONSTANTS.LANE_WIDTH) * 0.55);
         }
         touchingFissure ||= obj.touches(playerX);
         continue;
@@ -265,7 +287,31 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  triggerGameOver() {
+  enterUnderground() {
+    this.audioManager.stopAmbient();
+    this.chaseSystem.updateFissure(false, 0);
+    this.underground = new UndergroundRun(this, this.playerState, this.audioManager, () => {
+      this.chaseSystem.takeDamage(GAME_CONSTANTS.HOLE_FALL_DAMAGE, 0);
+      if (settings.get('screenShake')) this.cameras.main.shake(210, 0.013);
+      return this.chaseSystem.health > 0;
+    });
+  }
+
+  returnToStreet() {
+    const lane = this.underground.surfaceLane;
+    this.underground.destroy();
+    this.underground = null;
+    this.playerState.reset();
+    this.playerState.setLane(lane);
+    this.playerState.playerX = this.playerState.targetPlayerX;
+    this.playerState.setInvulnerable(0.65);
+    this.inputManager.flush();
+    this.audioManager.stopMusic();
+    this.audioManager.startAmbient();
+    this.cameras.main.fadeIn(360, 10, 8, 7);
+  }
+
+  triggerGameOver(reason) {
     this.isGameOver = true;
     this.scene.stop('HUDScene');
     this.audioManager.stopAmbient();
@@ -273,12 +319,14 @@ export class GameScene extends Phaser.Scene {
     this.scene.start('GameOverScene', {
       distance: this.chaseSystem.totalDistanceMeters,
       time: this.chaseSystem.elapsedTime,
-      reason: this.chaseSystem.tentacleCaught || this.chaseSystem.fissureTime > 0 ? 'tentacles' : 'caught',
+      reason: reason ?? (this.chaseSystem.tentacleCaught || this.chaseSystem.fissureTime > 0 ? 'tentacles' : 'caught'),
       health: this.chaseSystem.health
     });
   }
 
   cleanup() {
+    this.underground?.destroy();
+    this.underground = null;
     this.game.events.off(Phaser.Core.Events.BLUR, this.onBlur);
     this.events.off(Phaser.Scenes.Events.RESUME, this.onResume, this);
     if (this.audioManager) {

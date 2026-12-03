@@ -12,6 +12,7 @@ export class HUDScene extends Phaser.Scene {
 
   create(data) {
     this.chaseSystem = data.chaseSystem;
+    this.getUnderground = data.getUnderground;
     this.textTimer = 0;
 
     // Cached values: Graphics / Text are only redrawn when what they show changes
@@ -172,12 +173,13 @@ export class HUDScene extends Phaser.Scene {
   update(time, delta) {
     if (!this.chaseSystem) return;
     const chase = this.chaseSystem;
+    const underground = this.getUnderground?.();
 
 
     // 1. Health Bar (redraw only when the displayed width changes)
     const healthRatio = chase.getHealthRatio();
     const health = chase.health;
-    const panic = Math.min(1, chase.fissureTime * 2);
+    const panic = underground ? (underground.hits ? 0.72 : 0) : Math.min(1, chase.fissureTime * 2);
     this.updateHeart(delta, healthRatio, panic);
     const healthWidth = Math.round(Math.max(0, 196 * healthRatio));
     const healthColor = health > 50 ? 0x777766 : (health > 25 ? 0x9c764e : 0x823c38);
@@ -194,8 +196,10 @@ export class HUDScene extends Phaser.Scene {
 
     // 2. Monster Distance Bar
     const monsterDist = chase.monsterDistance;
-    const dangerWidth = Math.round(Math.max(0, 186 * (1 - chase.getMonsterDangerRatio())));
-    const monsterColor = monsterDist < 40 ? 0x823c38 : (monsterDist < 70 ? 0x9c764e : 0x777766);
+    const remaining = underground ? 1 - underground.hits / 2 : 1 - chase.getMonsterDangerRatio();
+    const dangerWidth = Math.round(Math.max(0, 186 * remaining));
+    const monsterColor = underground ? (underground.hits ? 0x823c38 : 0x9c764e) :
+      (monsterDist < 40 ? 0x823c38 : (monsterDist < 70 ? 0x9c764e : 0x777766));
     if (dangerWidth !== this.cache.danger || monsterColor !== this.cache.monsterColor) {
       this.cache.danger = dangerWidth;
       this.cache.monsterColor = monsterColor;
@@ -207,7 +211,9 @@ export class HUDScene extends Phaser.Scene {
     }
 
     // setText is a no-op when the string is unchanged, so these are cheap
-    if (panic > 0) {
+    if (underground) {
+      this.monsterText.setText(`GOLPES  ${underground.hits}/2`);
+    } else if (panic > 0) {
       this.monsterText.setText('SAL DEL CARRIL');
     } else if (monsterDist < 30) {
       this.monsterText.setText('¡PELIGRO INMINENTE!');
@@ -221,7 +227,7 @@ export class HUDScene extends Phaser.Scene {
     this.textTimer -= delta;
     if (this.textTimer <= 0) {
       this.textTimer = TEXT_REFRESH_MS;
-      this.speedText.setText(`${Math.round(chase.playerSpeed / 5) * 5} KM/H`);
+      this.speedText.setText(`${Math.round((underground?.speed ?? chase.playerSpeed) / 5) * 5} KM/H`);
       this.distanceText.setText(`${Math.floor(chase.totalDistanceMeters)} m`);
 
       if (settings.get('showFps')) {
@@ -233,7 +239,7 @@ export class HUDScene extends Phaser.Scene {
     }
 
     // 4. Claws Warning & Red Vignette when monsterDistance < 40
-    if (monsterDist < 40) {
+    if (!underground && monsterDist < 40) {
       const alpha = (40 - monsterDist) / 40;
       this.clawWarningLeft.setAlpha(alpha);
       this.clawWarningRight.setAlpha(alpha);
@@ -249,6 +255,6 @@ export class HUDScene extends Phaser.Scene {
     }
 
     // 5. Shortcut active banner
-    this.shortcutBanner.setVisible(chase.shortcutTimer > 0);
+    this.shortcutBanner.setVisible(!underground && chase.shortcutTimer > 0);
   }
 }

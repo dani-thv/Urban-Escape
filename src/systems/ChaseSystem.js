@@ -64,9 +64,9 @@ export class ChaseSystem {
     this.tentacleCaught = this.health <= 0 || this.fissureTime >= GAME_CONSTANTS.FISSURE_GRAB_TIME;
   }
 
-  takeDamage(amount = GAME_CONSTANTS.OBSTACLE_DAMAGE) {
+  takeDamage(amount = GAME_CONSTANTS.OBSTACLE_DAMAGE, distancePenalty = 15) {
     this.health = Math.max(0, this.health - amount);
-    this.monsterDistance = Math.max(0, this.monsterDistance - 15);
+    this.monsterDistance = Math.max(0, this.monsterDistance - distancePenalty);
   }
 
   heal(amount = GAME_CONSTANTS.HEAL_AMOUNT) {

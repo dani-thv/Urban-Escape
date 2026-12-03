@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { GAME_CONSTANTS } from '../config/GameConfig.js';
 import { WorldObject, OBJECT_TYPES } from '../entities/WorldObject.js';
 import { RoadFissure, FISSURE } from '../entities/RoadFissure.js';
+import { RoadHole, ROAD_HOLE } from '../entities/RoadHole.js';
 
 const LANES = [-1, 0, 1];
 
@@ -13,9 +14,10 @@ export class SpawnerSystem {
     this.distanceToWave = 0;
     this.wave = 0;
     this.safeLane = 0;
+    this.nextHoleWave = 3;
 
     this.pools = {};
-    for (const type of [...Object.values(OBJECT_TYPES), FISSURE]) this.pools[type] = [];
+    for (const type of [...Object.values(OBJECT_TYPES), FISSURE, ROAD_HOLE]) this.pools[type] = [];
     this.prewarm();
   }
 
@@ -24,6 +26,7 @@ export class SpawnerSystem {
     const counts = {
       [OBJECT_TYPES.CAR]: 3,
       [FISSURE]: 2,
+      [ROAD_HOLE]: 1,
       [OBJECT_TYPES.BARRIER_JUMP]: 4,
       [OBJECT_TYPES.FOOD_STAND_DUCK]: 4,
       [OBJECT_TYPES.SHORTCUT]: 2,
@@ -40,6 +43,7 @@ export class SpawnerSystem {
     this.releaseAll();
     this.distanceToWave = 0;
     this.safeLane = 0;
+    this.nextHoleWave = 3;
     this.wave = 0;
   }
 
@@ -63,8 +67,8 @@ export class SpawnerSystem {
   update(deltaSeconds, playerSpeed) {
     this.distanceToWave -= deltaSeconds * playerSpeed;
     if (this.distanceToWave <= 0) {
-      const fissured = this.spawnPattern();
-      this.distanceToWave += Phaser.Math.Between(820, 970) + (fissured ? GAME_CONSTANTS.FISSURE_LENGTH : 0);
+      const extraSpacing = this.spawnPattern();
+      this.distanceToWave += Phaser.Math.Between(820, 970) + extraSpacing;
     }
 
     // Update all active objects and recycle despawned ones (swap-remove, no splice)
@@ -91,7 +95,7 @@ export class SpawnerSystem {
     if (wave === 0) {
       this.safeLane = Phaser.Math.RND.pick([-1, 1]);
       this.spawnObject(OBJECT_TYPES.CAR, 0);
-      return false;
+      return 0;
     }
 
     const previousLane = this.safeLane;
@@ -100,9 +104,13 @@ export class SpawnerSystem {
     const blocked = LANES.filter(lane => lane !== this.safeLane);
     const hazardLane = blocked.includes(previousLane) ? previousLane : Phaser.Math.RND.pick(blocked);
     const otherLane = blocked.find(lane => lane !== hazardLane);
-    const fissured = wave === 1 || (wave > 2 && Math.random() < 0.32);
+    const hole = wave === this.nextHoleWave;
+    const fissured = !hole && (wave === 1 || (wave > 2 && Math.random() < 0.32));
 
-    if (fissured) {
+    if (hole) {
+      this.nextHoleWave += Phaser.Math.Between(4, 7);
+      this.spawnObject(ROAD_HOLE, hazardLane);
+    } else if (fissured) {
       this.spawnObject(FISSURE, hazardLane);
       if (wave > 2) this.spawnObject(this.randomObstacleType(), otherLane);
     } else if (wave === 2 || Math.random() < 0.46) {
@@ -120,11 +128,13 @@ export class SpawnerSystem {
     } else if (Math.random() < 0.20) {
       this.spawnObject(OBJECT_TYPES.SHORTCUT, this.safeLane);
     }
-    return fissured;
+    return fissured ? GAME_CONSTANTS.FISSURE_LENGTH : hole ? 170 : 0;
   }
 
   createObject(type) {
-    return type === FISSURE ? new RoadFissure(this.scene) : new WorldObject(this.scene, type);
+    if (type === FISSURE) return new RoadFissure(this.scene);
+    if (type === ROAD_HOLE) return new RoadHole(this.scene);
+    return new WorldObject(this.scene, type);
   }
 
   spawnObject(type, laneIndex) {

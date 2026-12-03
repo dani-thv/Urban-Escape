@@ -105,11 +105,13 @@ export class AudioManager {
     this.ensureAudioContext();
 
     const running = theme === 'run';
-    const seconds = running ? 0.135 : 0.23;
+    const underground = theme === 'underground';
+    const seconds = underground ? 0.27 : running ? 0.135 : 0.23;
     const score = ctx.createGain();
     const quiet = ctx.createGain();
     const pursuit = ctx.createGain();
-    score.gain.value = running ? 0.63 : 0.49;
+    this.scoreLevel = running ? 0.63 : underground ? 0.60 : 0.49;
+    score.gain.value = this.scoreLevel;
     pursuit.gain.value = 0;
     quiet.connect(score);
     pursuit.connect(score);
@@ -152,7 +154,14 @@ export class AudioManager {
         const beat = step % 8;
         const root = roots[Math.floor(step / 8) % roots.length];
         const pitch = menuNotes[step % menuNotes.length];
-        if (!running) {
+        if (underground) {
+          const bass = [28, 29, 24, 30][Math.floor(step / 8) % 4];
+          if (beat === 0) {
+            note(quiet, bass, 'triangle', next, 1.83, 0.23, -17, 0.29);
+            note(quiet, bass + 13, 'triangle', next, 1.61, 0.075, 22, 0.43);
+          }
+          if (beat === 3 || beat === 6) note(quiet, bass + 30 - beat, 'square', next, 0.48, 0.048, -31, 0.045);
+        } else if (!running) {
           if (beat === 0) note(quiet, root, 'triangle', next, seconds * 3, 0.24);
           if (pitch !== null && beat !== 5) note(quiet, pitch - 12, 'square', next, seconds * 1.3, 0.075, 6);
         } else {
@@ -241,7 +250,7 @@ export class AudioManager {
   setAmbientPaused(paused) {
     this.musicPaused = paused;
     if (this.scoreBus) {
-      this.scoreBus.gain.setTargetAtTime(paused ? 0 : 0.63, shared.ctx.currentTime, 0.025);
+      this.scoreBus.gain.setTargetAtTime(paused ? 0 : this.scoreLevel, shared.ctx.currentTime, 0.025);
     }
     if (this.growlSound) {
       if (paused) this.growlSound.pause();
@@ -658,6 +667,123 @@ export class AudioManager {
       beat.start(beatTime);
       beat.stop(beatTime + 0.12);
     }
+  }
+
+  playHoleOpening(pan) {
+    const ctx = shared.ctx;
+    if (!ctx || !shared.noiseBuffer) return;
+    const t = ctx.currentTime;
+    const stereo = ctx.createStereoPanner?.();
+    if (stereo) {
+      stereo.pan.value = Phaser.Math.Clamp(pan, -1, 1);
+      stereo.connect(shared.sfxBus);
+    }
+    const output = stereo ?? shared.sfxBus;
+    // A hollow slab gives way, then the rubble falls down the shaft.
+    this.playImpactTone(output, t, 135, 39, 0.36, 0.31);
+    for (const [offset, length, frequency, rate, level] of [
+      [0, 0.16, 490, 0.57, 0.48],
+      [0.075, 0.26, 225, 0.42, 0.53],
+      [0.23, 0.11, 1260, 1.07, 0.24],
+      [0.32, 0.08, 860, 0.75, 0.16]
+    ]) {
+      const chip = ctx.createBufferSource();
+      chip.buffer = shared.noiseBuffer;
+      chip.loop = true;
+      chip.playbackRate.value = rate;
+      this.playImpactTone(output, t + offset, frequency, frequency * 0.56, length, level, chip, 1.6);
+      if (stereo && offset === 0.32) chip.onended = () => stereo.disconnect();
+    }
+  }
+
+  playFallLanding() {
+    const ctx = shared.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const output = shared.sfxBus;
+    this.playImpactTone(output, t, 104, 32, 0.27, 0.49);
+    const grunt = ctx.createOscillator();
+    grunt.type = 'sawtooth';
+    grunt.frequency.setValueAtTime(157, t + 0.075);
+    grunt.frequency.exponentialRampToValueAtTime(81, t + 0.43);
+    this.playImpactTone(output, t + 0.075, 710, 390, 0.36, 0.45, grunt, 1.15);
+  }
+
+  playImpactTone(output, start, from, to, duration, level, source, resonance = 0.8) {
+    const ctx = shared.ctx;
+    const gain = ctx.createGain();
+    if (source) {
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.Q.value = resonance;
+      filter.frequency.setValueAtTime(from, start);
+      filter.frequency.exponentialRampToValueAtTime(to, start + duration);
+      source.connect(filter).connect(gain);
+    } else {
+      source = ctx.createOscillator();
+      source.type = 'triangle';
+      source.frequency.setValueAtTime(from, start);
+      source.frequency.exponentialRampToValueAtTime(to, start + duration);
+      source.connect(gain);
+    }
+    gain.gain.setValueAtTime(0.001, start);
+    gain.gain.linearRampToValueAtTime(level, start + 0.014);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
+    gain.connect(output);
+    source.start(start);
+    source.stop(start + duration);
+  }
+
+  playFallCry() {
+    this.ensureAudioContext();
+    const ctx = shared.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const source = ctx.createOscillator();
+    const flutter = ctx.createOscillator();
+    const bend = ctx.createGain();
+    const throat = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    source.type = 'sawtooth';
+    source.frequency.setValueAtTime(320, t);
+    source.frequency.exponentialRampToValueAtTime(470, t + 0.12);
+    source.frequency.exponentialRampToValueAtTime(128, t + 0.58);
+    flutter.frequency.value = 19;
+    bend.gain.value = 31;
+    flutter.connect(bend).connect(source.frequency);
+    throat.type = 'bandpass';
+    throat.frequency.value = 1010;
+    throat.Q.value = 0.85;
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(0.43, t + 0.09);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.59);
+    source.connect(throat).connect(gain).connect(shared.sfxBus);
+    flutter.start(t);
+    source.start(t);
+    flutter.stop(t + 0.60);
+    source.stop(t + 0.60);
+    this.playCaptureBreath(0.35);
+  }
+
+  playSlimeImpact() {
+    this.playTentacleStrain(0.78);
+    this.playHeartbeat(0.24);
+  }
+
+  playLadderStep(side) {
+    const ctx = shared.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const rung = ctx.createOscillator();
+    const gain = ctx.createGain();
+    rung.type = 'triangle';
+    rung.frequency.setValueAtTime(side ? 405 : 465, t);
+    rung.frequency.exponentialRampToValueAtTime(150, t + 0.12);
+    gain.gain.setValueAtTime(0.11, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+    rung.connect(gain).connect(shared.sfxBus);
+    rung.start(t);
+    rung.stop(t + 0.14);
   }
 
   playClawCatch() {

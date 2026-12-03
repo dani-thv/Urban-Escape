@@ -4,6 +4,7 @@ import { settings } from '../config/Settings.js';
 import { AudioManager } from '../systems/AudioManager.js';
 import { FONT, MENU_TONES, bindResize, createComicButton, drawPanel, MenuNavigator } from '../ui/UiKit.js';
 import { TentacleCapture, CAPTURE_OPEN_MS, CAPTURE_REVEAL_MS, CAPTURE_RESULTS_MS, CAPTURE_BREATHS, CAPTURE_HEARTBEATS } from '../ui/TentacleCapture.js';
+import { UndergroundCapture, DRAG_SCARE_MS, DRAG_RESULTS_MS } from '../ui/UndergroundCapture.js';
 import { BEST_DISTANCE_KEY } from './MenuScene.js';
 
 export class GameOverScene extends Phaser.Scene {
@@ -15,6 +16,8 @@ export class GameOverScene extends Phaser.Scene {
     this.leaving = false;
     this.capture = null;
     const tentacles = data.reason === 'tentacles';
+    const dragged = data.reason === 'underground';
+    const resultsDelay = dragged ? DRAG_RESULTS_MS : tentacles ? CAPTURE_RESULTS_MS : 450;
     const distanceMeters = Math.floor(data.distance || 0);
     const timeSeconds = Math.floor(data.time || 0);
 
@@ -30,7 +33,17 @@ export class GameOverScene extends Phaser.Scene {
     // 1. Dark background
     this.bg = this.add.rectangle(0, 0, 10, 10, MENU_TONES.INK).setOrigin(0);
 
-    if (tentacles) {
+    if (dragged) {
+      this.capture = new UndergroundCapture(this);
+      this.audio.playSlimeImpact();
+      for (const [cue, strain] of [[400, 0.55], [1010, 0.65], [1910, 0.95], [2640, 0.72]]) {
+        this.time.delayedCall(cue, () => this.audio.playTentacleStrain(strain));
+      }
+      for (const [cue, panic] of [[260, 0.5], [950, 0.8], [1640, 1]]) {
+        this.time.delayedCall(cue, () => this.audio.playCaptureBreath(panic));
+      }
+      this.time.delayedCall(DRAG_SCARE_MS, () => this.playCaptureImpact());
+    } else if (tentacles) {
       this.capture = new TentacleCapture(this, data.health);
       CAPTURE_BREATHS.forEach((cue, index) => {
         this.time.delayedCall(cue, () => this.audio.playCaptureBreath(index / (CAPTURE_BREATHS.length - 1)));
@@ -53,13 +66,13 @@ export class GameOverScene extends Phaser.Scene {
     }
 
     this.redFlash = this.add.rectangle(0, 0, 10, 10, 0x63352b, 0).setOrigin(0).setDepth(56);
-    if (!tentacles) this.playCaptureImpact();
+    if (!this.capture) this.playCaptureImpact();
 
     // 5. Results card (fades in after the claw grab)
     this.resultsContainer = this.add.container(0, 0).setAlpha(0).setDepth(100);
     this.createResultsUI(distanceMeters, timeSeconds, isRecord ? distanceMeters : previousBest, isRecord);
 
-    this.time.delayedCall(tentacles ? CAPTURE_RESULTS_MS : 450, () => {
+    this.time.delayedCall(resultsDelay, () => {
       this.tweens.add({ targets: this.resultsContainer, alpha: 1, duration: 400, ease: 'Cubic.easeOut' });
     });
 
@@ -77,7 +90,7 @@ export class GameOverScene extends Phaser.Scene {
 
     // Short input lock so a jump key held at the moment of death does not skip this screen
     this.nav.enabled = false;
-    this.time.delayedCall(tentacles ? CAPTURE_RESULTS_MS + 320 : 600, () => { this.nav.enabled = true; });
+    this.time.delayedCall(resultsDelay + (this.capture ? 320 : 150), () => { this.nav.enabled = true; });
 
     bindResize(this, (w, h) => this.layout(w, h));
   }
