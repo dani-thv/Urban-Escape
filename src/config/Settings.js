@@ -3,7 +3,8 @@
  */
 const STORAGE_KEY = 'urbanEscape.settings';
 
-export const ACTIONS = ['left', 'right', 'jump', 'duck', 'fire', 'reload', 'pause'];
+export const TOOL_ACTIONS = ['tool1', 'tool2', 'tool3', 'tool4', 'tool5'];
+export const ACTIONS = ['left', 'right', 'jump', 'duck', 'fire', 'reload', 'pause', ...TOOL_ACTIONS];
 
 export const ACTION_LABELS = {
   left: 'Mover izquierda',
@@ -13,6 +14,11 @@ export const ACTION_LABELS = {
   fire: 'Disparar',
   reload: 'Recargar',
   pause: 'Pausa',
+  tool1: 'Herramienta 1',
+  tool2: 'Herramienta 2',
+  tool3: 'Herramienta 3',
+  tool4: 'Herramienta 4',
+  tool5: 'Herramienta 5',
   camera: 'Cámara de mano'
 };
 
@@ -27,6 +33,11 @@ const DEFAULT_BINDINGS = {
   fire: ['J', null, null],
   reload: ['R', null, null],
   pause: ['ESC', 'P', null],
+  tool1: ['E', null, null],
+  tool2: ['Q', null, null],
+  tool3: ['X', null, null],
+  tool4: ['C', null, null],
+  tool5: ['F', null, null],
   camera: ['C', null, null]
 };
 
@@ -80,8 +91,10 @@ class SettingsStore {
         this.data.keyBindings = { ...clone(DEFAULT_BINDINGS), ...(saved.keyBindings || {}) };
         const used = new Set(ACTIONS.filter(action => saved.keyBindings?.[action])
           .flatMap(action => saved.keyBindings[action]));
-        for (const [action, candidates] of [['fire', ['J', 'K', 'L']], ['reload', ['R', 'T', 'Y']]]) {
+        const newActions = ['fire', 'reload', ...TOOL_ACTIONS];
+        for (const action of newActions) {
           if (saved.keyBindings?.[action]) continue;
+          const candidates = [DEFAULT_BINDINGS[action][0], ...'KLTYUIOGHBNMVZ'];
           const key = candidates.find(name => !used.has(name)) ?? null;
           this.data.keyBindings[action] = [key, null, null];
           used.add(key);

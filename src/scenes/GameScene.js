@@ -5,6 +5,7 @@ import { PerspectiveEngine } from '../systems/PerspectiveEngine.js';
 import { ChaseSystem } from '../systems/ChaseSystem.js';
 import { SpawnerSystem } from '../systems/SpawnerSystem.js';
 import { Pistol } from '../systems/Pistol.js';
+import { RunUpgrades } from '../systems/RunUpgrades.js';
 import { AMMO, SCRAP } from '../entities/StreetSupply.js';
 import { AudioManager } from '../systems/AudioManager.js';
 import { FISSURE } from '../entities/RoadFissure.js';
@@ -32,10 +33,12 @@ export class GameScene extends Phaser.Scene {
     this.playerState = new PlayerState();
     this.chaseSystem = new ChaseSystem();
     this.pistol = new Pistol();
+    this.upgrades = new RunUpgrades(this.pistol, this.chaseSystem);
     this.spawnerSystem = new SpawnerSystem(this, this.chaseSystem, this.pistol);
     this.inputManager = new InputManager(this);
     this.audioManager = new AudioManager(this);
     this.isGameOver = false;
+    this.overlayOpen = false;
     this.underground = null;
 
     // Road animation offset
@@ -65,6 +68,9 @@ export class GameScene extends Phaser.Scene {
       chaseSystem: this.chaseSystem,
       getUnderground: () => this.underground,
       pistol: this.pistol,
+      upgrades: this.upgrades,
+      player: this.playerState,
+      activateTool: slot => this.activateTool(slot),
       showPistolTip: () => this.spawnerSystem.barricades === 1 &&
         this.spawnerSystem.getActiveObjects().some(obj => obj.fragile && obj.intact && obj.z > GAME_CONSTANTS.COLLISION_Z_THRESHOLD)
     });
@@ -89,11 +95,20 @@ export class GameScene extends Phaser.Scene {
       this.openPause();
       return;
     }
-
+    if (!this.underground && this.upgrades.startOffer(this.chaseSystem.totalDistanceMeters)) {
+      this.openRunOverlay(false);
+      return;
+    }
+    if (actions.stats) {
+      this.openRunOverlay(true);
+      return;
+    }
+    this.upgrades.update(deltaSeconds);
+    actions.tools.forEach((pressed, slot) => { if (pressed) this.activateTool(slot); });
 
     if (this.underground) {
       this.chaseSystem.elapsedTime += deltaSeconds;
-      const outcome = this.underground.update(deltaSeconds, actions);
+      const outcome = this.underground.update(deltaSeconds, actions, this.upgrades.tunnelSpeed);
       if (outcome === 'surface') this.returnToStreet();
       if (outcome === 'caught') this.triggerGameOver('underground');
       return;
@@ -104,18 +119,19 @@ export class GameScene extends Phaser.Scene {
     this.pistol.update(deltaSeconds, actions, () => this.firePistol(), cue => this.audioManager.playPistolCue(cue));
 
     // 3. Update Chase & Hazard Mechanics
-    this.chaseSystem.update(deltaSeconds, this.pistol.speedMultiplier);
+    const worldDelta = deltaSeconds * this.upgrades.timeScale;
+    this.chaseSystem.update(worldDelta, this.pistol.speedMultiplier * this.upgrades.streetSpeed, deltaSeconds);
 
     // 4. Update Spawner & Move World Objects
-    this.spawnerSystem.update(deltaSeconds, this.chaseSystem.playerSpeed);
+    this.spawnerSystem.update(worldDelta, this.chaseSystem.playerSpeed);
 
     // 5. Render Pseudo-3D Road & Parallax
-    this.renderRoadAndParallax(deltaSeconds);
+    this.renderRoadAndParallax(worldDelta);
 
-    this.backgroundEffects.update(deltaSeconds, this.chaseSystem, this.playerState);
+    this.backgroundEffects.update(worldDelta, this.chaseSystem, this.playerState);
 
     // 6. Render & Check Collisions for all Active World Objects
-    this.processObjectsAndCollisions(deltaSeconds);
+    this.processObjectsAndCollisions(worldDelta);
     if (this.underground || this.isGameOver) return;
 
     // 7. Reactive Audio Feedback
@@ -133,11 +149,33 @@ export class GameScene extends Phaser.Scene {
   }
 
   openPause() {
-    if (this.isGameOver || !this.scene.isActive()) return;
+    if (this.isGameOver || this.overlayOpen || !this.scene.isActive()) return;
     this.audioManager.setAmbientPaused(true);
     this.scene.pause('HUDScene');
     this.scene.pause();
     this.scene.launch('PauseScene');
+  }
+
+  openRunOverlay(showStats) {
+    this.overlayOpen = true;
+    this.audioManager.setAmbientPaused(true);
+    this.scene.pause('HUDScene');
+    this.scene.pause();
+    this.scene.launch('RunOverlay', {
+      upgrades: this.upgrades,
+      showStats,
+      close: () => {
+        this.overlayOpen = false;
+        this.scene.resume('HUDScene');
+        this.scene.resume();
+      }
+    });
+  }
+
+  activateTool(slot) {
+    if (this.isGameOver || this.overlayOpen || !this.scene.isActive()) return;
+    const tool = this.upgrades.activate(slot, this.underground);
+    if (tool) this.audioManager.playToolActivation(tool);
   }
 
   onResume() {
@@ -335,10 +373,11 @@ export class GameScene extends Phaser.Scene {
 
   enterUnderground() {
     this.pistol.hide();
+    const fallDamage = GAME_CONSTANTS.HOLE_FALL_DAMAGE * this.upgrades.enterUnderground();
     this.audioManager.stopAmbient();
     this.chaseSystem.updateFissure(false, 0);
     this.underground = new UndergroundRun(this, this.playerState, this.audioManager, () => {
-      this.chaseSystem.takeDamage(GAME_CONSTANTS.HOLE_FALL_DAMAGE, 0);
+      this.chaseSystem.takeDamage(fallDamage, 0);
       if (settings.get('screenShake')) this.cameras.main.shake(210, 0.013);
       return this.chaseSystem.health > 0;
     });

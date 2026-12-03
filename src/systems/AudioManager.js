@@ -696,6 +696,19 @@ export class AudioManager {
     }
   }
 
+  playToolActivation(id) {
+    const ctx = shared.ctx;
+    if (!ctx) return;
+    const time = ctx.currentTime;
+    if (id === 'sande') {
+      this.playImpactTone(shared.sfxBus, time, 430, 116, 0.27, 0.12);
+      this.playImpactTone(shared.sfxBus, time + 0.08, 310, 59, 0.34, 0.10);
+    } else {
+      this.playImpactTone(shared.sfxBus, time, 510, 190, 0.12, 0.09);
+      this.playCaptureBreath(0.19);
+    }
+  }
+
   playCrashStun() {
     const ctx = shared.ctx;
     if (!ctx) return;

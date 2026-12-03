@@ -3,6 +3,7 @@ import { ASSET_KEYS, VIEW } from '../config/GameConfig.js';
 import { settings, keyLabel } from '../config/Settings.js';
 import { FONT, bindResize } from '../ui/UiKit.js';
 import { PistolView } from '../ui/PistolView.js';
+import { ToolHud } from '../ui/ToolHud.js';
 
 const TEXT_REFRESH_MS = 100; // Text re-rasterization is expensive: ~10 Hz is plenty
 
@@ -16,6 +17,8 @@ export class HUDScene extends Phaser.Scene {
     this.getUnderground = data.getUnderground;
     this.showPistolTip = data.showPistolTip;
     this.pistolView = new PistolView(this, data.pistol);
+    this.toolHud = new ToolHud(this, data.upgrades, data.activateTool);
+    this.player = data.player;
     this.textTimer = 0;
 
     // Cached values: Graphics / Text are only redrawn when what they show changes
@@ -174,7 +177,9 @@ export class HUDScene extends Phaser.Scene {
   }
 
   update(time, delta) {
-    this.pistolView.update(this.scale.width, this.scale.height, Boolean(this.getUnderground()), this.showPistolTip());
+    const { width, height } = this.scale;
+    this.toolHud.update(width, height, delta);
+    this.pistolView.update(width, height, Boolean(this.getUnderground()), this.showPistolTip(), this.toolHud.tint, this.player);
     if (!this.chaseSystem) return;
     const chase = this.chaseSystem;
     const underground = this.getUnderground?.();

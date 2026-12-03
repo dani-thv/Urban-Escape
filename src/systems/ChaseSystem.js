@@ -10,6 +10,7 @@ export class ChaseSystem {
     this.elapsedTime = 0;
     this.totalDistanceMeters = 0;
     this.health = GAME_CONSTANTS.PLAYER_MAX_HEALTH;
+    this.damageMultiplier = 1;
     this.monsterDistance = GAME_CONSTANTS.MAX_MONSTER_DISTANCE;
     this.shortcutTimer = 0;
     this.fissureTime = 0;
@@ -19,8 +20,8 @@ export class ChaseSystem {
     this.baseSpeed = GAME_CONSTANTS.BASE_SPEED;
   }
 
-  update(deltaSeconds, movementMultiplier = 1) {
-    this.elapsedTime += deltaSeconds;
+  update(deltaSeconds, movementMultiplier = 1, playSeconds = deltaSeconds) {
+    this.elapsedTime += playSeconds;
 
     if (this.shortcutTimer > 0) {
       this.shortcutTimer = Math.max(0, this.shortcutTimer - deltaSeconds);
@@ -60,12 +61,12 @@ export class ChaseSystem {
       return;
     }
     this.fissureTime += delta;
-    this.health = Math.max(0, this.health - GAME_CONSTANTS.FISSURE_DAMAGE_PER_SECOND * delta);
+    this.health = Math.max(0, this.health - GAME_CONSTANTS.FISSURE_DAMAGE_PER_SECOND * delta * this.damageMultiplier);
     this.tentacleCaught = this.health <= 0 || this.fissureTime >= GAME_CONSTANTS.FISSURE_GRAB_TIME;
   }
 
   takeDamage(amount = GAME_CONSTANTS.OBSTACLE_DAMAGE, distancePenalty = 15) {
-    this.health = Math.max(0, this.health - amount);
+    this.health = Math.max(0, this.health - amount * this.damageMultiplier);
     this.monsterDistance = Math.max(0, this.monsterDistance - distancePenalty);
   }
 
@@ -75,7 +76,11 @@ export class ChaseSystem {
 
   activateShortcut(duration = 2.5) {
     this.shortcutTimer = duration;
-    this.monsterDistance = Math.min(GAME_CONSTANTS.MAX_MONSTER_DISTANCE, this.monsterDistance + 20);
+    this.increaseLead(20);
+  }
+
+  increaseLead(amount) {
+    this.monsterDistance = Math.min(GAME_CONSTANTS.MAX_MONSTER_DISTANCE, this.monsterDistance + amount);
   }
 
   isCaught() {

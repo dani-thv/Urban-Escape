@@ -31,13 +31,14 @@ export class PistolView {
   constructor(scene, pistol) {
     this.pistol = pistol;
     this.weapon = scene.add.graphics().setDepth(12);
+    this.echoes = scene.add.graphics().setDepth(11);
     this.meter = scene.add.graphics().setDepth(25);
     const style = { fontFamily: FONT, fontSize: '15px', color: MENU_TONES.STR.IVORY };
     this.reserve = scene.add.text(154, 92, '', style).setDepth(26).setOrigin(0, 0.5);
     this.tip = scene.add.text(0, 125, '', style).setDepth(26).setOrigin(0.5);
   }
 
-  update(w, h, underground, showTip) {
+  update(w, h, underground, showTip, sande, player) {
     const { pistol, meter, weapon } = this;
     if (this.displayedRounds !== pistol.rounds || this.displayedReserve !== pistol.reserve) {
       this.displayedRounds = pistol.rounds;
@@ -60,12 +61,15 @@ export class PistolView {
     }
 
     weapon.clear();
+    this.echoes.clear();
     if (underground || pistol.pose === 'hidden') return;
     const progress = pistol.duration ? 1 - pistol.remaining / pistol.duration : 0;
     const size = Math.max(4, Math.min(14, Math.round(Math.min(w, h) / 75)));
     let x = w / 2 - 8 * size;
     let y = h - 12 * size;
     let angle = 0;
+    const sway = player ? (player.targetPlayerX - player.playerX) / 16 : 0;
+    x += sway * sande;
     switch (pistol.pose) {
       case 'draw':
         y += (1 - progress) ** 2 * 13 * size;
@@ -90,6 +94,13 @@ export class PistolView {
         break;
     }
     weapon.setPosition(Math.round(x + 8 * size), Math.round(y + 12 * size)).setRotation(angle);
+    if (sande > 0.08) {
+      const direction = sway < 0 ? -1 : 1;
+      for (let i = 2; i >= 1; i--) {
+        this.drawSprite(this.echoes, FIRST_PERSON, x - direction * i * (size + Math.abs(sway)), y + i * size, size,
+          sande * (0.23 - i * 0.045), true);
+      }
+    }
     if (pistol.pose === 'reload' && progress >= 0.12 && progress < 0.88) {
       this.drawReload(weapon, progress, size);
     } else {
@@ -125,13 +136,13 @@ export class PistolView {
     this.drawSprite(graphics, RELOAD_PISTOL, -8 * size, -12 * size, size);
   }
 
-  drawSprite(graphics, sprite, x, y, size) {
+  drawSprite(graphics, sprite, x, y, size, alpha = 1, echo = false) {
     const palette = this.pistol.golden ? GOLD : COLORS;
     sprite.forEach((row, r) => {
       for (let c = 0; c < row.length; c++) {
         const color = palette[row[c]];
         if (!color) continue;
-        graphics.fillStyle(color, 1);
+        graphics.fillStyle(echo ? 0x8db18a : color, alpha);
         graphics.fillRect(Math.round(x + c * size), Math.round(y + r * size), Math.ceil(size), Math.ceil(size));
       }
     });

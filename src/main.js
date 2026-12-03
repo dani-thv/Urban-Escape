@@ -9,6 +9,7 @@ import { GameOverScene } from './scenes/GameOverScene.js';
 import { PauseScene } from './scenes/PauseScene.js';
 import { SettingsScene } from './scenes/SettingsScene.js';
 import { ControlsScene } from './scenes/ControlsScene.js';
+import { RunOverlay } from './scenes/RunOverlay.js';
 
 const config = {
   type: Phaser.AUTO,
@@ -47,7 +48,8 @@ const config = {
     GameOverScene,
     PauseScene,
     SettingsScene,
-    ControlsScene
+    ControlsScene,
+    RunOverlay
   ]
 };
 

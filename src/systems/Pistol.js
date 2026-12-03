@@ -12,6 +12,8 @@ export class Pistol {
   constructor() {
     this.rounds = PISTOL_CAPACITY;
     this.reserve = RESERVE_CAPACITY;
+    this.reserveCapacity = RESERVE_CAPACITY;
+    this.cadenceMultiplier = 1;
     this.golden = Math.random() < 0.25;
     this.hide();
   }
@@ -30,9 +32,14 @@ export class Pistol {
   }
 
   collect() {
-    if (this.reserve >= RESERVE_CAPACITY) return false;
-    this.reserve = Math.min(RESERVE_CAPACITY, this.reserve + PISTOL_CAPACITY);
+    if (this.reserve >= this.reserveCapacity) return false;
+    this.reserve = Math.min(this.reserveCapacity, this.reserve + PISTOL_CAPACITY);
     return true;
+  }
+
+  increaseReserve() {
+    this.reserveCapacity += PISTOL_CAPACITY;
+    this.collect();
   }
 
   setPose(pose, duration = 0) {
@@ -74,7 +81,7 @@ export class Pistol {
       } else {
         this.rounds--;
         this.slowTime = SHOT_SLOW_TIME;
-        this.setPose('recoil', RECOIL);
+        this.setPose('recoil', RECOIL * this.cadenceMultiplier);
         onFire();
       }
     } else if (this.pose === 'ready') {

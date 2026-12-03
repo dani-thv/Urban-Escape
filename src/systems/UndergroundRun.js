@@ -49,7 +49,7 @@ export class UndergroundRun {
     this.audio.playFallCry();
   }
 
-  update(delta, actions) {
+  update(delta, actions, speedMultiplier = 1) {
     this.age += delta;
     this.hitAge += delta;
     if (this.mode === 'fall' && !this.landed && this.age >= LAND_AT) {
@@ -65,14 +65,14 @@ export class UndergroundRun {
       this.audio.startMusic('underground');
     }
 
-    if (this.mode === 'run') this.advance(delta, actions);
+    if (this.mode === 'run') this.advance(delta, actions, speedMultiplier);
     if (this.mode === 'climb' && this.age >= 1.38) return 'surface';
     this.render();
     return this.hitWall || this.hits >= 2 ? 'caught' : null;
   }
 
-  advance(delta, actions) {
-    const speed = this.hitAge < 0.45 ? SPEED * 0.66 : SPEED;
+  advance(delta, actions, speedMultiplier) {
+    const speed = SPEED * speedMultiplier * (this.hitAge < 0.45 ? 0.66 : 1);
     this.speed = speed;
     this.player.update(delta, speed, actions);
     this.distance += delta * speed;

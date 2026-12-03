@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { settings, ACTIONS } from '../config/Settings.js';
+import { settings, ACTIONS, TOOL_ACTIONS } from '../config/Settings.js';
 
 const { JustDown } = Phaser.Input.Keyboard;
 
@@ -7,6 +7,7 @@ export class InputManager {
   constructor(scene) {
     this.scene = scene;
     this.keys = {};
+    this.statsKey = scene.input.keyboard.addKey('TAB', true, false);
     this.buildKeys();
 
     // Rebuild if the bindings change (e.g. edited from the pause menu)
@@ -55,6 +56,7 @@ export class InputManager {
 
   /** Clears pending one-shot presses (used after resuming from pause). */
   flush() {
+    this.statsKey.reset();
     for (const action of ACTIONS) {
       for (const key of this.keys[action]) {
         key.reset();
@@ -63,6 +65,7 @@ export class InputManager {
   }
 
   getActions() {
+    const stats = JustDown(this.statsKey);
     const actions = {
       moveLeft: this.justDown('left'),
       moveRight: this.justDown('right'),
@@ -71,6 +74,8 @@ export class InputManager {
       fire: this.justDown('fire'),
       reload: this.justDown('reload'),
       pause: this.justDown('pause'),
+      stats,
+      tools: TOOL_ACTIONS.map(action => this.justDown(action)),
       targetLane: null
     };
 

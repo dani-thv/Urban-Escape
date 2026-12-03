@@ -149,7 +149,7 @@ export class SpawnerSystem {
     const healChance = Phaser.Math.Linear(0.42, 0.10, this.chaseSystem.getHealthRatio());
     if (Math.random() < healChance) {
       this.spawnObject(OBJECT_TYPES.HEAL_ITEM, this.safeLane);
-    } else if (this.pistol.reserve <= 12 && Math.random() < 0.35) {
+    } else if (this.pistol.reserve <= this.pistol.reserveCapacity - 6 && Math.random() < 0.35) {
       this.spawnObject(AMMO, this.safeLane);
     } else if (Math.random() < 0.20) {
       this.spawnObject(OBJECT_TYPES.SHORTCUT, this.safeLane);

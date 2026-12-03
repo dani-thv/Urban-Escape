@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { settings, ACTIONS, ACTION_LABELS, BINDING_SLOTS, keyLabel } from '../config/Settings.js';
+import { settings, ACTIONS, TOOL_ACTIONS, ACTION_LABELS, BINDING_SLOTS, keyLabel } from '../config/Settings.js';
 import { AudioManager } from '../systems/AudioManager.js';
 import {
   FONT, MENU_TONES, bindResize, createBackdrop, createComicButton, drawPanel, titleText, MenuNavigator
@@ -7,8 +7,8 @@ import {
 
 const PANEL_W = 820;
 const ROW_W = 740;
-const ROW_H = 48;
-const ROW_GAP = 54;
+const ROW_H = 42;
+const ROW_GAP = 46;
 const SLOT_W = 130;
 const SLOT_X0 = -20; // X of the first slot (relative to row center)
 
@@ -54,6 +54,10 @@ export class ControlsScene extends Phaser.Scene {
     const items = [];
     this.rows = [];
     for (const action of ACTIONS) {
+      if (action === TOOL_ACTIONS[0]) {
+        content.push(this.add.text(-ROW_W / 2 + 22, y - 7, 'HERRAMIENTAS', this.headerStyle()));
+        y += 24;
+      }
       const row = this.createBindingRow(action, y);
       this.rows.push(row);
       items.push(row);
@@ -75,7 +79,7 @@ export class ControlsScene extends Phaser.Scene {
     y += 58;
 
     const info = [
-      'Mantener la tecla de agacharse para pasar bajo un puesto.'
+      '[TAB] Estadísticas'
     ].join('\n');
     content.push(this.add.text(0, y, info, {
       fontFamily: FONT, fontSize: '13px', fontStyle: '700', color: MENU_TONES.STR.MUTED, align: 'center', lineSpacing: 6
@@ -215,7 +219,7 @@ export class ControlsScene extends Phaser.Scene {
       this.clearSlot(row, slot, true);
     } else {
       const name = KEY_NAMES[event.keyCode];
-      if (!name) {
+      if (!name || name === 'TAB') {
         this.showStatus('Esa tecla no se puede asignar', MENU_TONES.STR.ERROR);
       } else {
         const conflict = settings.bindKey(row.action, slot, name);
