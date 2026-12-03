@@ -87,7 +87,7 @@ export class SettingsScene extends Phaser.Scene {
       y += ROW_GAP;
     }
 
-    const controls = createComicButton(this, 0, y, 'CONTROLES', MENU_TONES.MUTED, () => {
+    const controls = createComicButton(this, 0, y, 'CONTROLES', null, () => {
       this.nav.enabled = false;
       this.scene.pause();
       this.scene.launch('ControlsScene', { returnTo: 'SettingsScene' });
@@ -96,8 +96,8 @@ export class SettingsScene extends Phaser.Scene {
     items.push(controls);
     content.push(controls);
     y += 60;
-    const resetBtn = createComicButton(this, -150, y, 'RESTAURAR VALORES', MENU_TONES.AMBER, () => this.resetAll(), { width: 270, height: 48, fontSize: 16 });
-    const backBtn = createComicButton(this, 150, y, 'VOLVER [ESC]', MENU_TONES.IVORY, () => this.close(), { width: 270, height: 48, fontSize: 16 });
+    const resetBtn = createComicButton(this, -150, y, 'RESTAURAR VALORES', null, () => this.resetAll(), { width: 270, height: 48, fontSize: 16 });
+    const backBtn = createComicButton(this, 150, y, 'VOLVER [ESC]', null, () => this.close(), { width: 270, height: 48, fontSize: 16 });
     items.push(resetBtn, backBtn);
     content.push(resetBtn, backBtn);
 

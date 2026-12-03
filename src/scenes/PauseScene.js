@@ -18,11 +18,11 @@ export class PauseScene extends Phaser.Scene {
     this.title = titleText(this, 0, 0, 'PAUSA', 52);
 
     this.buttons = [
-      createComicButton(this, 0, 0, 'REANUDAR', COLORS.NEON_CYAN, () => this.resumeGame()),
-      createComicButton(this, 0, 0, 'AJUSTES', COLORS.METALLIC_GRAY, () => this.openOverlay('SettingsScene')),
-      createComicButton(this, 0, 0, 'CONTROLES', COLORS.METALLIC_GRAY, () => this.openOverlay('ControlsScene')),
-      createComicButton(this, 0, 0, 'REINICIAR CARRERA', COLORS.WARM_ORANGE, () => this.restartGame()),
-      createComicButton(this, 0, 0, 'MENÚ PRINCIPAL', COLORS.CONCRETE_GRAY, () => this.gotoMenu(), { textColor: '#FFFFFF' })
+      createComicButton(this, 0, 0, 'REANUDAR', null, () => this.resumeGame()),
+      createComicButton(this, 0, 0, 'AJUSTES', null, () => this.openOverlay('SettingsScene')),
+      createComicButton(this, 0, 0, 'CONTROLES', null, () => this.openOverlay('ControlsScene')),
+      createComicButton(this, 0, 0, 'REINICIAR CARRERA', null, () => this.restartGame()),
+      createComicButton(this, 0, 0, 'MENÚ PRINCIPAL', null, () => this.gotoMenu(), { textColor: '#FFFFFF' })
     ];
 
     const pauseKeys = settings.getBindings('pause').filter(Boolean).map(keyLabel).join(' / ');

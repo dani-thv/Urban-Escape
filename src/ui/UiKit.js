@@ -42,12 +42,14 @@ function drawButtonBg(g, w, h, color, focused) {
   g.fillRect(-w / 2, -h / 2, w, h);
   g.lineStyle(1, focused ? MENU_TONES.AMBER : 0x514634, 1);
   g.strokeRect(-w / 2, -h / 2, w, h);
-  g.fillStyle(color, focused ? 1 : 0.55);
-  g.fillRect(-w / 2 + 10, -2, 4, 4);
+  if (color != null) {
+    g.fillStyle(color, focused ? 1 : 0.55);
+    g.fillRect(-w / 2 + 10, -2, 4, 4);
+  }
 }
 
 /**
- * Comic button. Returns a Container with helpers:
+ * Comic button. Pass null as the color to omit the accent square. Returns a Container with helpers:
  * setLabel(text), setColor(color), setFocused(bool), activate().
  */
 export function createComicButton(scene, x, y, text, color, callback, opts = {}) {

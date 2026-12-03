@@ -2,8 +2,9 @@ import { GAME_CONSTANTS as WORLD } from '../config/GameConfig.js';
 import { PerspectiveEngine } from '../systems/PerspectiveEngine.js';
 
 export const ROAD_HOLE = 'ROAD_HOLE';
-const LIP = WORLD.Z_MIN + 16;
+const PLAYER_DEPTH = WORLD.Z_MIN + 16;
 const LENGTH = 156;
+const RIM_RADIUS = 1.03;
 // Uneven points around the lip, in lane widths and fractions of hole length.
 const LIP_POINTS = [
   [-0.39, -0.12], [-0.33, -0.34], [-0.14, -0.48], [0.09, -0.43],
@@ -23,7 +24,7 @@ export class RoadHole {
 
   spawn(lane, z) {
     this.laneIndex = lane;
-    this.z = this.previousZ = z;
+    this.z = z;
     this.age = 0;
     this.openSound = false;
     this.resolved = false;
@@ -31,7 +32,6 @@ export class RoadHole {
   }
 
   update(delta, speed) {
-    this.previousZ = this.z;
     this.z -= delta * speed;
     if (this.z < 885 && this.age < 0.5) {
       const previous = this.age;
@@ -48,10 +48,32 @@ export class RoadHole {
   }
 
   catches(player) {
-    if (this.resolved || this.z > LIP || this.previousZ < LIP) return false;
-    this.resolved = true;
-    return Math.abs(player.playerX / WORLD.LANE_WIDTH - this.laneIndex) < 0.41 &&
-      player.jumpHeight < 56;
+    if (this.resolved || this.despawned || player.jumpHeight >= 56) return false;
+    const radius = RIM_RADIUS * this.opening;
+    if (radius <= 0) return false;
+
+    const depth = (PLAYER_DEPTH - this.z - LENGTH / 2) / (LENGTH * radius);
+    if (Math.abs(depth) > 0.5) return false;
+
+    // Use the same irregular rim as the drawing, even during a lane change.
+    const lane = (player.playerX / WORLD.LANE_WIDTH - this.laneIndex) / radius;
+    let inside = false;
+    let [prevX, prevZ] = LIP_POINTS[LIP_POINTS.length - 1];
+    for (const [nextX, nextZ] of LIP_POINTS) {
+      if ((prevZ > depth) !== (nextZ > depth)) {
+        const edgeX = prevX + (nextX - prevX) * (depth - prevZ) / (nextZ - prevZ);
+        if (lane < edgeX) inside = !inside;
+      }
+      prevX = nextX;
+      prevZ = nextZ;
+    }
+    this.resolved = inside;
+    return inside;
+  }
+
+  get opening() {
+    const growth = clamp((this.age - 0.075) / 0.32);
+    return 1 - (1 - growth) ** 2;
   }
 
   render(playerX, cameraY) {
@@ -61,8 +83,7 @@ export class RoadHole {
     if (this.z > WORLD.Z_MAX || this.z + LENGTH < WORLD.Z_MIN) return;
 
     const split = clamp(this.age / 0.13);
-    const growth = clamp((this.age - 0.075) / 0.32);
-    const opening = 1 - (1 - growth) ** 2;
+    const opening = this.opening;
     const center = this.z + LENGTH / 2;
     const ground = WORLD.BASE_WORLD_Y + 0.5;
     const project = (lane, z, out) => PerspectiveEngine.project(
@@ -94,7 +115,7 @@ export class RoadHole {
       g.fillPoints(this.points, true);
     };
     band(1.17, 0x5f4e41);
-    band(1.03, 0x352822);
+    band(RIM_RADIUS, 0x352822);
     band(0.86, 0x080709);
 
     if (this.age >= 0.49) return;

@@ -158,8 +158,8 @@ export class GameOverScene extends Phaser.Scene {
       color: isRecord ? MENU_TONES.STR.AMBER : MENU_TONES.STR.MUTED
     }).setOrigin(0.5);
 
-    this.restartBtn = createComicButton(this, 0, 124, 'REINTENTAR [R]', MENU_TONES.AMBER, () => this.restartGame(), { width: 336, height: 46, fontSize: 16 });
-    this.menuBtn = createComicButton(this, 0, 184, 'MENÚ PRINCIPAL [ESC]', MENU_TONES.MUTED, () => this.gotoMenu(), { width: 336, height: 46, fontSize: 16 });
+    this.restartBtn = createComicButton(this, 0, 124, 'REINTENTAR [R]', null, () => this.restartGame(), { width: 336, height: 46, fontSize: 16 });
+    this.menuBtn = createComicButton(this, 0, 184, 'MENÚ PRINCIPAL [ESC]', null, () => this.gotoMenu(), { width: 336, height: 46, fontSize: 16 });
     this.resultsContainer.add([card, skull, title, distLabel, distVal, timeVal, bestVal, this.restartBtn, this.menuBtn]);
   }
 
