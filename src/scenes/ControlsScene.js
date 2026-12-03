@@ -7,8 +7,8 @@ import {
 
 const PANEL_W = 820;
 const ROW_W = 740;
-const ROW_H = 52;
-const ROW_GAP = 60;
+const ROW_H = 48;
+const ROW_GAP = 54;
 const SLOT_W = 130;
 const SLOT_X0 = -20; // X of the first slot (relative to row center)
 
@@ -68,8 +68,8 @@ export class ControlsScene extends Phaser.Scene {
     content.push(this.status);
     y += 44;
 
-    const resetBtn = createComicButton(this, -150, y, 'RESTAURAR TECLAS', MENU_TONES.AMBER, () => this.resetBindings(), { width: 270, height: 48, fontSize: 16 });
-    const backBtn = createComicButton(this, 150, y, 'VOLVER [ESC]', MENU_TONES.IVORY, () => this.close(), { width: 270, height: 48, fontSize: 16 });
+    const resetBtn = createComicButton(this, -150, y, 'RESTAURAR TECLAS', null, () => this.resetBindings(), { width: 270, height: 48, fontSize: 16 });
+    const backBtn = createComicButton(this, 150, y, 'VOLVER [ESC]', null, () => this.close(), { width: 270, height: 48, fontSize: 16 });
     items.push(resetBtn, backBtn);
     content.push(resetBtn, backBtn);
     y += 58;
@@ -80,7 +80,7 @@ export class ControlsScene extends Phaser.Scene {
     content.push(this.add.text(0, y, info, {
       fontFamily: FONT, fontSize: '13px', fontStyle: '700', color: MENU_TONES.STR.MUTED, align: 'center', lineSpacing: 6
     }).setOrigin(0.5, 0));
-    y += 150;
+    y += 30;
 
     this.contentTop = -100;
     this.contentHeight = y + 20 - this.contentTop;

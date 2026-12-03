@@ -3,13 +3,15 @@
  */
 const STORAGE_KEY = 'urbanEscape.settings';
 
-export const ACTIONS = ['left', 'right', 'jump', 'duck', 'pause'];
+export const ACTIONS = ['left', 'right', 'jump', 'duck', 'fire', 'reload', 'pause'];
 
 export const ACTION_LABELS = {
   left: 'Mover izquierda',
   right: 'Mover derecha',
   jump: 'Saltar',
   duck: 'Agacharse',
+  fire: 'Disparar',
+  reload: 'Recargar',
   pause: 'Pausa',
   camera: 'Cámara de mano'
 };
@@ -22,6 +24,8 @@ const DEFAULT_BINDINGS = {
   right: ['D', 'RIGHT', null],
   jump: ['W', 'UP', 'SPACE'],
   duck: ['S', 'DOWN', null],
+  fire: ['J', null, null],
+  reload: ['R', null, null],
   pause: ['ESC', 'P', null],
   camera: ['C', null, null]
 };
@@ -74,6 +78,14 @@ class SettingsStore {
         this.data.version = SETTINGS_VERSION;
         // Merge bindings so new actions keep their defaults
         this.data.keyBindings = { ...clone(DEFAULT_BINDINGS), ...(saved.keyBindings || {}) };
+        const used = new Set(ACTIONS.filter(action => saved.keyBindings?.[action])
+          .flatMap(action => saved.keyBindings[action]));
+        for (const [action, candidates] of [['fire', ['J', 'K', 'L']], ['reload', ['R', 'T', 'Y']]]) {
+          if (saved.keyBindings?.[action]) continue;
+          const key = candidates.find(name => !used.has(name)) ?? null;
+          this.data.keyBindings[action] = [key, null, null];
+          used.add(key);
+        }
       }
     } catch (e) {
       console.warn('[Settings] Could not read saved settings:', e);

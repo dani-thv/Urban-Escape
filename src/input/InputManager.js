@@ -68,6 +68,8 @@ export class InputManager {
       moveRight: this.justDown('right'),
       jump: this.justDown('jump'),
       duck: this.isDown('duck'),
+      fire: this.justDown('fire'),
+      reload: this.justDown('reload'),
       pause: this.justDown('pause'),
       targetLane: null
     };

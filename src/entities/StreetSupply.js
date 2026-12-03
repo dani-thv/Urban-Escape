@@ -1,0 +1,125 @@
+import { GAME_CONSTANTS as WORLD } from '../config/GameConfig.js';
+import { PerspectiveEngine } from '../systems/PerspectiveEngine.js';
+import { PISTOL_DAMAGE } from '../systems/Pistol.js';
+
+export const SCRAP = 'SCRAP';
+export const AMMO = 'AMMO';
+
+// Asymmetrical silhouettes for broken planks, bags and stacked tire treads.
+const WRECKAGE = [
+  ['....ii...', '...iIii..', '..iiiiiw.', '.ssiitww.', 'sstttwwws', 'sttmtwwss', 'sttttwmss', 'mmtmmmsss', 'mmmmmmmmm'],
+  ['..t......', '.ttt.ii..', '.tmt.iIi.', 'ttttiiii.', 'ttmtissss', 'ttttissss', 'mmtiiwsms', 'mmiiwwmms', 'mmmmmmmmm']
+];
+const BOARDS = ['..w....w.', '..W....w.', '.ww...ww.', 'wwWwWwWww', 'w.w.w.w.w', 'w.W.w.W.w', 'wwwwWwwww', '.w.w.w.w.', 'wwwwwwwww'];
+const MATERIAL = { w: 0x71513a, W: 0xc2a078, m: 0x35322e, s: 0x4b473f, t: 0x1b1917, i: 0x4a4c47, I: 0x74766e };
+const COLLAPSE_TIME = 0.55;
+
+export class StreetSupply {
+  constructor(scene, type) {
+    this.type = type;
+    this.graphics = scene.add.graphics().setDepth(type === SCRAP ? 9 : 7);
+    this.point = {};
+  }
+
+  spawn(lane, z, health, recovery, fragile) {
+    this.laneIndex = lane;
+    this.z = this.previousZ = z;
+    this.health = this.maxHealth = health;
+    this.recovery = recovery;
+    this.fragile = fragile;
+    this.collected = false;
+    this.dust = 0;
+  }
+
+  update(delta, speed) {
+    this.previousZ = this.z;
+    this.z -= delta * speed;
+    this.dust = Math.max(0, this.dust - delta);
+  }
+
+  get intact() { return this.type === SCRAP && (!this.fragile || this.health > 0); }
+
+  shoot() {
+    if (this.fragile) this.health = Math.max(0, this.health - PISTOL_DAMAGE);
+    this.dust = this.intact ? 0.16 : COLLAPSE_TIME;
+    return !this.intact;
+  }
+
+  reaches(playerLane) {
+    return this.z <= WORLD.COLLISION_Z_THRESHOLD && this.previousZ >= WORLD.DESPAWN_Z &&
+      (this.recovery || playerLane === this.laneIndex);
+  }
+
+  render(playerX, cameraY) {
+    const g = this.graphics;
+    g.clear();
+    if (this.type === AMMO) {
+      if (this.recovery) {
+        for (const lane of WORLD.LANES) this.drawBox(lane, playerX, cameraY);
+      } else {
+        this.drawBox(this.laneIndex, playerX, cameraY);
+      }
+      return;
+    }
+    const { x, y, scale } = this.project(this.laneIndex, playerX, cameraY);
+    const size = WORLD.LANE_WIDTH / 9 * scale;
+    if (this.intact) {
+      const sprite = this.fragile ? BOARDS : WRECKAGE[this.laneIndex === -1 ? 0 : 1];
+      g.fillStyle(0x090807, 0.6);
+      g.fillRect(x - size * 4.5, y - size * 0.25, size * 9, size * 0.52);
+      sprite.forEach((row, r) => {
+        for (let c = 0; c < row.length; c++) {
+          const tile = row[c];
+          const color = this.fragile && tile === 'W' && this.health < this.maxHealth ? 0x9e6151 : MATERIAL[tile];
+          if (!color) continue;
+          g.fillStyle(color, 1);
+          const left = Math.round(x + (c - 4.5) * size);
+          const top = Math.round(y + (r - 9) * size);
+          g.fillRect(left, top, Math.round(x + (c - 3.5) * size) - left, Math.round(y + (r - 8) * size) - top);
+        }
+      });
+      if (this.fragile) {
+        const shots = this.health / PISTOL_DAMAGE;
+        const max = this.maxHealth / PISTOL_DAMAGE;
+        for (let i = 0; i < max; i++) {
+          g.fillStyle(i < shots ? 0xd1b27c : 0x3d3029, 1);
+          g.fillRect(x + (i - max / 2) * size, y - size * 10, size * 0.72, Math.max(1, size * 0.26));
+        }
+      }
+    }
+    if (this.dust > 0) {
+      const progress = 1 - this.dust / (this.intact ? 0.16 : COLLAPSE_TIME);
+      for (let i = -4; i <= 4; i++) {
+        const spread = this.intact ? progress * 1.3 : 1.2 + progress * 2.1;
+        const height = this.intact ? 4 + Math.abs(i % 3) : (5 + Math.abs(i % 3)) * (1 - progress ** 2);
+        g.fillStyle(this.fragile ? MATERIAL[i % 2 ? 'W' : 'w'] : 0x9b8d77, 1 - progress);
+        g.fillRect(x + i * spread * size, y - size * height, size * 0.44, size * (this.intact ? 0.25 : 1.1));
+      }
+      if (!this.intact) {
+        g.fillStyle(0x8b7a64, (1 - progress) * 0.32);
+        const width = size * (2 + 9 * progress);
+        g.fillRect(x - width / 2, y - size * 0.9, width, size * 0.9);
+      }
+    }
+  }
+
+  project(lane, playerX, cameraY) {
+    return PerspectiveEngine.project(lane, WORLD.BASE_WORLD_Y, this.z, playerX, cameraY, this.point);
+  }
+
+  drawBox(lane, playerX, cameraY) {
+    const { x, y, scale } = this.project(lane, playerX, cameraY);
+    const size = scale * 7;
+    const g = this.graphics;
+    g.fillStyle(0x1b1916, 1);
+    g.fillRect(x - 5 * size, y - 4 * size, 10 * size, 4 * size);
+    g.fillStyle(0x716047, 1);
+    g.fillRect(x - 4 * size, y - 5 * size, 8 * size, 3 * size);
+    g.fillStyle(0xc7a674, 1);
+    for (let i = -1; i <= 1; i++) g.fillRect(x + i * size * 2 - size / 2, y - 4 * size, size, size * 2);
+  }
+
+  isDespawned() { return this.collected || this.previousZ < WORLD.DESPAWN_Z; }
+  deactivate() { this.graphics.clear(); }
+  destroy() { this.graphics.destroy(); }
+}

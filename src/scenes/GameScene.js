@@ -3,7 +3,9 @@ import { GAME_CONSTANTS, ASSET_KEYS, VIEW } from '../config/GameConfig.js';
 import { settings } from '../config/Settings.js';
 import { PerspectiveEngine } from '../systems/PerspectiveEngine.js';
 import { ChaseSystem } from '../systems/ChaseSystem.js';
-import { SpawnerSystem } from '../systems/SpawnerSystem.js';
+import { SCRAP_DEPTH, SpawnerSystem } from '../systems/SpawnerSystem.js';
+import { Pistol } from '../systems/Pistol.js';
+import { AMMO, SCRAP } from '../entities/StreetSupply.js';
 import { AudioManager } from '../systems/AudioManager.js';
 import { FISSURE } from '../entities/RoadFissure.js';
 import { ROAD_HOLE } from '../entities/RoadHole.js';
@@ -29,7 +31,8 @@ export class GameScene extends Phaser.Scene {
     // 1. Instantiate Core Systems & Entities
     this.playerState = new PlayerState();
     this.chaseSystem = new ChaseSystem();
-    this.spawnerSystem = new SpawnerSystem(this, this.chaseSystem);
+    this.pistol = new Pistol();
+    this.spawnerSystem = new SpawnerSystem(this, this.chaseSystem, this.pistol);
     this.inputManager = new InputManager(this);
     this.audioManager = new AudioManager(this);
     this.isGameOver = false;
@@ -58,7 +61,13 @@ export class GameScene extends Phaser.Scene {
     this.audioManager.startAmbient();
 
     // 5. Launch HUD overlay scene in parallel
-    this.scene.launch('HUDScene', { chaseSystem: this.chaseSystem, getUnderground: () => this.underground });
+    this.scene.launch('HUDScene', {
+      chaseSystem: this.chaseSystem,
+      getUnderground: () => this.underground,
+      pistol: this.pistol,
+      showPistolTip: () => this.spawnerSystem.barricades === 1 &&
+        this.spawnerSystem.getActiveObjects().some(obj => obj.fragile && obj.intact && obj.z > GAME_CONSTANTS.COLLISION_Z_THRESHOLD)
+    });
 
     // 6. Pause handling: resume event comes from PauseScene
     this.events.on(Phaser.Scenes.Events.RESUME, this.onResume, this);
@@ -92,9 +101,10 @@ export class GameScene extends Phaser.Scene {
 
     // 2. Update Player Entity & Movement
     this.playerState.update(deltaSeconds, this.chaseSystem.playerSpeed, actions);
+    this.pistol.update(deltaSeconds, actions, () => this.firePistol(), cue => this.audioManager.playPistolCue(cue));
 
     // 3. Update Chase & Hazard Mechanics
-    this.chaseSystem.update(deltaSeconds);
+    this.chaseSystem.update(deltaSeconds, this.pistol.speedMultiplier);
 
     // 4. Update Spawner & Move World Objects
     this.spawnerSystem.update(deltaSeconds, this.chaseSystem.playerSpeed);
@@ -106,7 +116,7 @@ export class GameScene extends Phaser.Scene {
 
     // 6. Render & Check Collisions for all Active World Objects
     this.processObjectsAndCollisions(deltaSeconds);
-    if (this.underground) return;
+    if (this.underground || this.isGameOver) return;
 
     // 7. Reactive Audio Feedback
     this.audioManager.update(
@@ -156,11 +166,11 @@ export class GameScene extends Phaser.Scene {
     const project = PerspectiveEngine.project;
     const leftNear = project(-ROAD_HALF_WIDTH, BASE_WORLD_Y, Z_MIN, playerX, cameraY, P[0]);
     const rightNear = project(ROAD_HALF_WIDTH, BASE_WORLD_Y, Z_MIN, playerX, cameraY, P[1]);
-    const leftFar = project(-ROAD_HALF_WIDTH, BASE_WORLD_Y, Z_MAX, playerX, cameraY, P[2]);
-    const rightFar = project(ROAD_HALF_WIDTH, BASE_WORLD_Y, Z_MAX, playerX, cameraY, P[3]);
-    const curbLeftFar = project(-SIDEWALK_EDGE, BASE_WORLD_Y, Z_MAX, playerX, cameraY, P[4]);
+    const leftFar = project(-ROAD_HALF_WIDTH, BASE_WORLD_Y, SCRAP_DEPTH, playerX, cameraY, P[2]);
+    const rightFar = project(ROAD_HALF_WIDTH, BASE_WORLD_Y, SCRAP_DEPTH, playerX, cameraY, P[3]);
+    const curbLeftFar = project(-SIDEWALK_EDGE, BASE_WORLD_Y, SCRAP_DEPTH, playerX, cameraY, P[4]);
     const curbLeftNear = project(-SIDEWALK_EDGE, BASE_WORLD_Y, Z_MIN, playerX, cameraY, P[5]);
-    const curbRightFar = project(SIDEWALK_EDGE, BASE_WORLD_Y, Z_MAX, playerX, cameraY, P[6]);
+    const curbRightFar = project(SIDEWALK_EDGE, BASE_WORLD_Y, SCRAP_DEPTH, playerX, cameraY, P[6]);
     const curbRightNear = project(SIDEWALK_EDGE, BASE_WORLD_Y, Z_MIN, playerX, cameraY, P[7]);
 
     // Main asphalt surface
@@ -222,11 +232,28 @@ export class GameScene extends Phaser.Scene {
     const activeObjects = this.spawnerSystem.getActiveObjects();
     const playerX = this.playerState.playerX;
     const cameraY = this.playerState.cameraY;
+    const lane = Math.round(playerX / GAME_CONSTANTS.LANE_WIDTH);
 
     let touchingFissure = false;
     for (const obj of activeObjects) {
       // Render projected sprite
       obj.render(playerX, cameraY);
+
+      if (obj.type === SCRAP) {
+        if (obj.intact && obj.reaches(lane)) {
+          this.triggerGameOver('scrap');
+          return;
+        }
+        continue;
+      }
+      if (obj.type === AMMO) {
+        if (obj.reaches(lane) && this.pistol.collect()) {
+          obj.collected = true;
+          obj.deactivate();
+          this.audioManager.playPistolCue('pickup');
+        }
+        continue;
+      }
 
       if (obj.type === ROAD_HOLE) {
         if (obj.consumeOpenSound()) {
@@ -254,6 +281,21 @@ export class GameScene extends Phaser.Scene {
       }
     }
     this.chaseSystem.updateFissure(touchingFissure, deltaSeconds);
+  }
+
+  firePistol() {
+    this.audioManager.playPistolCue('fire');
+    const lane = Math.round(this.playerState.playerX / GAME_CONSTANTS.LANE_WIDTH);
+    let target = null;
+    for (const object of this.spawnerSystem.getActiveObjects()) {
+      if (!object.intact || object.laneIndex !== lane || object.z > SCRAP_DEPTH ||
+        object.z < GAME_CONSTANTS.DESPAWN_Z) continue;
+      if (!target || object.z < target.z) target = object;
+    }
+    if (target) {
+      const broken = target.shoot();
+      this.audioManager.playPistolCue(broken ? 'collapse' : target.fragile ? 'hit' : 'metal');
+    }
   }
 
   flash(duration, r, g, b) {
@@ -288,6 +330,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   enterUnderground() {
+    this.pistol.hide();
     this.audioManager.stopAmbient();
     this.chaseSystem.updateFissure(false, 0);
     this.underground = new UndergroundRun(this, this.playerState, this.audioManager, () => {
@@ -320,6 +363,7 @@ export class GameScene extends Phaser.Scene {
       distance: this.chaseSystem.totalDistanceMeters,
       time: this.chaseSystem.elapsedTime,
       reason: reason ?? (this.chaseSystem.tentacleCaught || this.chaseSystem.fissureTime > 0 ? 'tentacles' : 'caught'),
+      lane: Math.round(this.playerState.playerX / GAME_CONSTANTS.LANE_WIDTH),
       health: this.chaseSystem.health
     });
   }

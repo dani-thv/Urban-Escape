@@ -5,6 +5,7 @@ import { AudioManager } from '../systems/AudioManager.js';
 import { FONT, MENU_TONES, bindResize, createComicButton, drawPanel, MenuNavigator } from '../ui/UiKit.js';
 import { TentacleCapture, CAPTURE_OPEN_MS, CAPTURE_REVEAL_MS, CAPTURE_RESULTS_MS, CAPTURE_BREATHS, CAPTURE_HEARTBEATS } from '../ui/TentacleCapture.js';
 import { UndergroundCapture, DRAG_SCARE_MS, DRAG_RESULTS_MS } from '../ui/UndergroundCapture.js';
+import { StreetCrash, CRASH_SCARE_MS, CRASH_RESULTS_MS, CRASH_LAMP_OUTAGES } from '../ui/StreetCrash.js';
 import { BEST_DISTANCE_KEY } from './MenuScene.js';
 
 export class GameOverScene extends Phaser.Scene {
@@ -15,9 +16,11 @@ export class GameOverScene extends Phaser.Scene {
   create(data) {
     this.leaving = false;
     this.capture = null;
+    this.clawsLeft = null;
     const tentacles = data.reason === 'tentacles';
     const dragged = data.reason === 'underground';
-    const resultsDelay = dragged ? DRAG_RESULTS_MS : tentacles ? CAPTURE_RESULTS_MS : 450;
+    const scrap = data.reason === 'scrap';
+    const resultsDelay = scrap ? CRASH_RESULTS_MS : dragged ? DRAG_RESULTS_MS : tentacles ? CAPTURE_RESULTS_MS : 450;
     const distanceMeters = Math.floor(data.distance || 0);
     const timeSeconds = Math.floor(data.time || 0);
 
@@ -33,7 +36,23 @@ export class GameOverScene extends Phaser.Scene {
     // 1. Dark background
     this.bg = this.add.rectangle(0, 0, 10, 10, MENU_TONES.INK).setOrigin(0);
 
-    if (dragged) {
+    if (scrap) {
+      this.capture = new StreetCrash(this, {
+        lane: data.lane, flashes: settings.get('flashes'), screenShake: settings.get('screenShake')
+      });
+      this.audio.playPistolCue('collapse');
+      this.time.delayedCall(180, () => this.audio.playCrashStun());
+      this.time.delayedCall(1040, () => this.audio.playCaptureBreath(0.43));
+      this.time.delayedCall(2240, () => this.audio.playCaptureBreath(0.53));
+      this.time.delayedCall(4620, () => this.audio.playCaptureBreath(0.68));
+      if (settings.get('flashes')) {
+        for (const [off, on] of CRASH_LAMP_OUTAGES) {
+          this.time.delayedCall(off, () => this.audio.playPistolCue('empty'));
+          this.time.delayedCall(on, () => this.audio.playPistolCue('metal'));
+        }
+      }
+      this.time.delayedCall(CRASH_SCARE_MS, () => this.playCaptureImpact());
+    } else if (dragged) {
       this.capture = new UndergroundCapture(this);
       this.audio.playSlimeImpact();
       for (const [cue, strain] of [[400, 0.55], [1010, 0.65], [1910, 0.95], [2640, 0.72]]) {
@@ -70,7 +89,7 @@ export class GameOverScene extends Phaser.Scene {
 
     // 5. Results card (fades in after the claw grab)
     this.resultsContainer = this.add.container(0, 0).setAlpha(0).setDepth(100);
-    this.createResultsUI(distanceMeters, timeSeconds, isRecord ? distanceMeters : previousBest, isRecord);
+    this.createResultsUI(distanceMeters, timeSeconds, isRecord ? distanceMeters : previousBest, isRecord, scrap);
 
     this.time.delayedCall(resultsDelay, () => {
       this.tweens.add({ targets: this.resultsContainer, alpha: 1, duration: 400, ease: 'Cubic.easeOut' });
@@ -118,14 +137,14 @@ export class GameOverScene extends Phaser.Scene {
     const bleed = Math.ceil(Math.max(w, h) * 0.035);
     if (this.capture) {
       this.capture.resize(w, h);
-    } else {
+    } else if (this.clawsLeft) {
       this.clawsLeft.setPosition(-bleed, cy).setDisplaySize(cx + bleed * 2, h + bleed * 2);
       this.clawsRight.setPosition(w + bleed, cy).setDisplaySize(cx + bleed * 2, h + bleed * 2);
     }
     this.resultsContainer.setPosition(cx, cy).setScale(s);
   }
 
-  createResultsUI(distance, time, best, isRecord) {
+  createResultsUI(distance, time, best, isRecord, scrap) {
     const card = this.add.graphics();
     drawPanel(card, 0, 0, 480, 504);
 
@@ -140,8 +159,8 @@ export class GameOverScene extends Phaser.Scene {
       if (pixel === '#') skull.fillRect(x * 5 - 30, y * 5 - 220, 5, 5);
     }));
 
-    const title = this.add.text(0, -132, 'LNX TE ATRAPÓ', {
-      fontFamily: FONT, fontSize: '32px', fontStyle: 'bold', color: MENU_TONES.STR.IVORY
+    const title = this.add.text(0, -132, scrap ? 'CHOCASTE CON LA CHATARRA' : 'LNX TE ATRAPÓ', {
+      fontFamily: FONT, fontSize: scrap ? '26px' : '32px', fontStyle: 'bold', color: MENU_TONES.STR.IVORY
     }).setOrigin(0.5);
 
     const distLabel = this.add.text(0, -75, 'DISTANCIA RECORRIDA', {

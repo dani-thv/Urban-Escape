@@ -3,21 +3,27 @@ import { GAME_CONSTANTS } from '../config/GameConfig.js';
 import { WorldObject, OBJECT_TYPES } from '../entities/WorldObject.js';
 import { RoadFissure, FISSURE } from '../entities/RoadFissure.js';
 import { RoadHole, ROAD_HOLE } from '../entities/RoadHole.js';
+import { AMMO, SCRAP, StreetSupply } from '../entities/StreetSupply.js';
+import { PISTOL_DAMAGE } from './Pistol.js';
 
 const LANES = [-1, 0, 1];
+export const SCRAP_DEPTH = 3000;
 
 export class SpawnerSystem {
-  constructor(scene, chaseSystem) {
+  constructor(scene, chaseSystem, pistol) {
     this.scene = scene;
     this.chaseSystem = chaseSystem;
+    this.pistol = pistol;
     this.activeObjects = [];
     this.distanceToWave = 0;
     this.wave = 0;
     this.safeLane = 0;
     this.nextHoleWave = 3;
+    this.nextScrapWave = 4;
+    this.barricades = 0;
 
     this.pools = {};
-    for (const type of [...Object.values(OBJECT_TYPES), FISSURE, ROAD_HOLE]) this.pools[type] = [];
+    for (const type of [...Object.values(OBJECT_TYPES), FISSURE, ROAD_HOLE, SCRAP, AMMO]) this.pools[type] = [];
     this.prewarm();
   }
 
@@ -27,6 +33,8 @@ export class SpawnerSystem {
       [OBJECT_TYPES.CAR]: 3,
       [FISSURE]: 2,
       [ROAD_HOLE]: 1,
+      [SCRAP]: 3,
+      [AMMO]: 2,
       [OBJECT_TYPES.BARRIER_JUMP]: 4,
       [OBJECT_TYPES.FOOD_STAND_DUCK]: 4,
       [OBJECT_TYPES.SHORTCUT]: 2,
@@ -44,6 +52,8 @@ export class SpawnerSystem {
     this.distanceToWave = 0;
     this.safeLane = 0;
     this.nextHoleWave = 3;
+    this.nextScrapWave = 4;
+    this.barricades = 0;
     this.wave = 0;
   }
 
@@ -98,17 +108,31 @@ export class SpawnerSystem {
       return 0;
     }
 
+    const health = Math.min(150, 50 + 25 * this.barricades);
+    const needsAmmo = this.pistol.rounds + this.pistol.reserve < health / PISTOL_DAMAGE;
+    const hole = wave >= this.nextHoleWave && (wave === 3 || !needsAmmo);
+    if (!hole && needsAmmo) {
+      this.spawnObject(AMMO, 0, GAME_CONSTANTS.SPAWN_Z, 0, true);
+      return 480;
+    }
+    if (!hole && wave >= this.nextScrapWave) {
+      const weakLane = this.barricades === 0 ? 0 : Phaser.Math.RND.pick(LANES);
+      this.nextScrapWave = wave + Phaser.Math.Between(5, 8);
+      this.barricades++;
+      for (const lane of LANES) this.spawnObject(SCRAP, lane, SCRAP_DEPTH, health, false, lane === weakLane);
+      return SCRAP_DEPTH - GAME_CONSTANTS.SPAWN_Z + 320;
+    }
+
     const previousLane = this.safeLane;
     const safeChoices = LANES.filter(lane => Math.abs(lane - previousLane) <= 1);
     this.safeLane = Phaser.Math.RND.pick(safeChoices);
     const blocked = LANES.filter(lane => lane !== this.safeLane);
     const hazardLane = blocked.includes(previousLane) ? previousLane : Phaser.Math.RND.pick(blocked);
     const otherLane = blocked.find(lane => lane !== hazardLane);
-    const hole = wave === this.nextHoleWave;
     const fissured = !hole && (wave === 1 || (wave > 2 && Math.random() < 0.32));
 
     if (hole) {
-      this.nextHoleWave += Phaser.Math.Between(4, 7);
+      this.nextHoleWave = wave + Phaser.Math.Between(4, 7);
       this.spawnObject(ROAD_HOLE, hazardLane);
     } else if (fissured) {
       this.spawnObject(FISSURE, hazardLane);
@@ -125,6 +149,8 @@ export class SpawnerSystem {
     const healChance = Phaser.Math.Linear(0.42, 0.10, this.chaseSystem.getHealthRatio());
     if (Math.random() < healChance) {
       this.spawnObject(OBJECT_TYPES.HEAL_ITEM, this.safeLane);
+    } else if (this.pistol.reserve <= 12 && Math.random() < 0.35) {
+      this.spawnObject(AMMO, this.safeLane);
     } else if (Math.random() < 0.20) {
       this.spawnObject(OBJECT_TYPES.SHORTCUT, this.safeLane);
     }
@@ -134,13 +160,14 @@ export class SpawnerSystem {
   createObject(type) {
     if (type === FISSURE) return new RoadFissure(this.scene);
     if (type === ROAD_HOLE) return new RoadHole(this.scene);
+    if (type === SCRAP || type === AMMO) return new StreetSupply(this.scene, type);
     return new WorldObject(this.scene, type);
   }
 
-  spawnObject(type, laneIndex) {
+  spawnObject(type, laneIndex, z = GAME_CONSTANTS.SPAWN_Z, health, recovery = false, fragile = false) {
     const pool = this.pools[type];
     const obj = pool.length > 0 ? pool.pop() : this.createObject(type);
-    obj.spawn(laneIndex, GAME_CONSTANTS.SPAWN_Z);
+    obj.spawn(laneIndex, z, health, recovery, fragile);
     this.activeObjects.push(obj);
     return obj;
   }

@@ -1,0 +1,85 @@
+export const PISTOL_CAPACITY = 6;
+export const RESERVE_CAPACITY = 18;
+export const PISTOL_DAMAGE = 25;
+
+const DRAW = 0.12;
+const RECOIL = 0.15;
+const RELOAD = 0.68;
+const HOLSTER = 0.24;
+const SHOT_SLOW_TIME = 0.28;
+
+export class Pistol {
+  constructor() {
+    this.rounds = PISTOL_CAPACITY;
+    this.reserve = RESERVE_CAPACITY;
+    this.golden = Math.random() < 0.25;
+    this.hide();
+  }
+
+  hide() {
+    this.pose = 'hidden';
+    this.remaining = 0;
+    this.duration = 0;
+    this.idle = 0;
+    this.pending = null;
+    this.slowTime = 0;
+  }
+
+  get speedMultiplier() {
+    return this.slowTime > 0 ? 1 - 0.12 * (this.slowTime / SHOT_SLOW_TIME) : 1;
+  }
+
+  collect() {
+    if (this.reserve >= RESERVE_CAPACITY) return false;
+    this.reserve = Math.min(RESERVE_CAPACITY, this.reserve + PISTOL_CAPACITY);
+    return true;
+  }
+
+  setPose(pose, duration = 0) {
+    this.pose = pose;
+    this.remaining = this.duration = duration;
+  }
+
+  update(delta, actions, onFire, onSound) {
+    this.slowTime = Math.max(0, this.slowTime - delta);
+    if (actions.fire) this.pending = 'fire';
+    else if (actions.reload && this.rounds < PISTOL_CAPACITY && this.reserve > 0 &&
+      this.pose !== 'reload') this.pending = 'reload';
+
+    this.remaining = Math.max(0, this.remaining - delta);
+    if (this.remaining > 0) return;
+    if (this.pose === 'reload') {
+      const amount = Math.min(PISTOL_CAPACITY - this.rounds, this.reserve);
+      this.rounds += amount;
+      this.reserve -= amount;
+      onSound('seat');
+    }
+    if (this.pose === 'holster') this.setPose('hidden');
+    else if (this.pose !== 'hidden') this.setPose('ready');
+
+    const autoReload = this.rounds === 0 && this.reserve > 0;
+    if (this.pending || autoReload) {
+      if (this.pose === 'hidden') {
+        this.setPose('draw', DRAW);
+        return;
+      }
+      const action = autoReload ? 'reload' : this.pending;
+      if (!autoReload || this.pending === 'reload') this.pending = null;
+      this.idle = 0;
+      if (action === 'reload') {
+        this.setPose('reload', RELOAD);
+        onSound('reload');
+      } else if (this.rounds === 0) {
+        onSound('empty');
+      } else {
+        this.rounds--;
+        this.slowTime = SHOT_SLOW_TIME;
+        this.setPose('recoil', RECOIL);
+        onFire();
+      }
+    } else if (this.pose === 'ready') {
+      this.idle += delta;
+      if (this.idle >= 2.5) this.setPose('holster', HOLSTER);
+    }
+  }
+}

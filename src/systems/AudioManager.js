@@ -696,6 +696,57 @@ export class AudioManager {
     }
   }
 
+  playCrashStun() {
+    const ctx = shared.ctx;
+    if (!ctx) return;
+    const ring = ctx.createOscillator();
+    ring.type = 'sine';
+    ring.frequency.setValueAtTime(1140, ctx.currentTime);
+    ring.frequency.exponentialRampToValueAtTime(870, ctx.currentTime + 0.85);
+    this.playImpactTone(shared.sfxBus, ctx.currentTime, 1150, 900, 0.85, 0.12, ring, 1.3);
+  }
+
+  playPistolCue(cue) {
+    const ctx = shared.ctx;
+    if (!ctx) return;
+    const time = ctx.currentTime;
+    const output = shared.sfxBus;
+    const noise = (start, from, to, duration, volume) => {
+      if (!shared.noiseBuffer) return;
+      const burst = ctx.createBufferSource();
+      burst.buffer = shared.noiseBuffer;
+      this.playImpactTone(output, start, from, to, duration, volume, burst);
+    };
+    switch (cue) {
+      case 'fire':
+        noise(time, 1650, 360, 0.13, 0.18);
+        this.playImpactTone(output, time, 106, 48, 0.09, 0.13);
+        break;
+      case 'reload':
+        noise(time, 1100, 530, 0.09, 0.10);
+        break;
+      case 'seat':
+        this.playImpactTone(output, time, 640, 180, 0.07, 0.13);
+        break;
+      case 'empty':
+        this.playImpactTone(output, time, 230, 145, 0.05, 0.09);
+        break;
+      case 'pickup':
+        this.playImpactTone(output, time, 320, 390, 0.10, 0.09);
+        break;
+      case 'hit':
+        noise(time, 720, 410, 0.08, 0.12);
+        break;
+      case 'metal':
+        this.playImpactTone(output, time, 1350, 790, 0.09, 0.10);
+        break;
+      case 'collapse':
+        noise(time, 470, 110, 0.28, 0.24);
+        this.playImpactTone(output, time, 96, 31, 0.23, 0.18);
+        break;
+    }
+  }
+
   playFallLanding() {
     const ctx = shared.ctx;
     if (!ctx) return;

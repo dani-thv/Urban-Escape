@@ -19,7 +19,7 @@ export class ChaseSystem {
     this.baseSpeed = GAME_CONSTANTS.BASE_SPEED;
   }
 
-  update(deltaSeconds) {
+  update(deltaSeconds, movementMultiplier = 1) {
     this.elapsedTime += deltaSeconds;
 
     if (this.shortcutTimer > 0) {
@@ -37,7 +37,7 @@ export class ChaseSystem {
 
     // 2. Player effective speed
     const drag = this.fissureTime > 0 ? GAME_CONSTANTS.FISSURE_SPEED_MULTIPLIER : 1;
-    this.playerSpeed = this.baseSpeed * (0.55 + 0.45 * healthRatio) * shortcutMultiplier * drag;
+    this.playerSpeed = this.baseSpeed * (0.55 + 0.45 * healthRatio) * shortcutMultiplier * drag * movementMultiplier;
 
     // 3. Monster speed
     this.monsterSpeed = this.baseSpeed * (1.18 - 0.25 * healthRatio);
