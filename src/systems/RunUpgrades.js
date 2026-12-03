@@ -13,8 +13,11 @@ export const TOOL_CARDS = {
   },
   mask: {
     name: 'Máscara del pozo',
-    details: ['Mitad del daño al caer y +15 % en el túnel', '+25 % de velocidad en el túnel', '+4 s de duración'],
-    duration: [15, 15, 19], cooldown: [25, 25, 25]
+    details: [
+      'Mitad del daño al caer y +15 % en el túnel', '+25 % de velocidad en el túnel', '+4 s de duración',
+      'Actívala para aguantar hasta el tercer golpe en el pozo'
+    ],
+    duration: [15, 15, 19, 19], cooldown: [25, 25, 25, 25]
   }
 };
 
@@ -26,6 +29,8 @@ const SUPPLIES = {
 
 export const OFFER_SECONDS = 10;
 export const OFFER_REROLLS = 3;
+export const MASK_EQUIP_SECONDS = 0.66;
+export const MASK_BREATH_SECONDS = 2.25;
 
 export class RunUpgrades {
   constructor(pistol, chase) {
@@ -39,6 +44,7 @@ export class RunUpgrades {
 
   get streetSpeed() { return 1 + this.levels.stride * 0.04; }
   get timeScale() { return this.activeTool('sande') ? 0.4 : 1; }
+  get tunnelHitLimit() { return (this.activeTool('mask')?.level ?? 0) >= 4 ? 3 : 2; }
   get tunnelSpeed() {
     const mask = this.activeTool('mask');
     return mask ? (mask.level >= 2 ? 1.25 : 1.15) : 1;

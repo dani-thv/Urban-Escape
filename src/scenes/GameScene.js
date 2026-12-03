@@ -5,7 +5,7 @@ import { PerspectiveEngine } from '../systems/PerspectiveEngine.js';
 import { ChaseSystem } from '../systems/ChaseSystem.js';
 import { SpawnerSystem } from '../systems/SpawnerSystem.js';
 import { Pistol } from '../systems/Pistol.js';
-import { RunUpgrades } from '../systems/RunUpgrades.js';
+import { MASK_BREATH_SECONDS, MASK_EQUIP_SECONDS, RunUpgrades } from '../systems/RunUpgrades.js';
 import { AMMO, SCRAP } from '../entities/StreetSupply.js';
 import { AudioManager } from '../systems/AudioManager.js';
 import { FISSURE } from '../entities/RoadFissure.js';
@@ -34,6 +34,7 @@ export class GameScene extends Phaser.Scene {
     this.chaseSystem = new ChaseSystem();
     this.pistol = new Pistol();
     this.upgrades = new RunUpgrades(this.pistol, this.chaseSystem);
+    this.maskBreathCycle = -1;
     this.spawnerSystem = new SpawnerSystem(this, this.chaseSystem, this.pistol);
     this.inputManager = new InputManager(this);
     this.audioManager = new AudioManager(this);
@@ -105,6 +106,7 @@ export class GameScene extends Phaser.Scene {
     }
     this.upgrades.update(deltaSeconds);
     actions.tools.forEach((pressed, slot) => { if (pressed) this.activateTool(slot); });
+    this.updateMaskAudio();
 
     if (this.underground) {
       this.chaseSystem.elapsedTime += deltaSeconds;
@@ -176,6 +178,24 @@ export class GameScene extends Phaser.Scene {
     if (this.isGameOver || this.overlayOpen || !this.scene.isActive()) return;
     const tool = this.upgrades.activate(slot, this.underground);
     if (tool) this.audioManager.playToolActivation(tool);
+    if (tool === 'mask' && this.underground) {
+      this.underground.hitLimit = Math.max(this.underground.hitLimit, this.upgrades.tunnelHitLimit);
+    }
+  }
+
+  updateMaskAudio() {
+    const mask = this.upgrades.activeTool('mask');
+    if (!mask) {
+      if (this.maskBreathCycle !== -1) this.audioManager.stopMaskedBreath();
+      this.maskBreathCycle = -1;
+      return;
+    }
+    const age = mask.activation - mask.active - MASK_EQUIP_SECONDS;
+    if (age < 0) return;
+    const cycle = Math.floor(age / MASK_BREATH_SECONDS);
+    if (cycle === this.maskBreathCycle) return;
+    this.maskBreathCycle = cycle;
+    this.audioManager.playMaskedBreath();
   }
 
   onResume() {
@@ -380,7 +400,7 @@ export class GameScene extends Phaser.Scene {
       this.chaseSystem.takeDamage(fallDamage, 0);
       if (settings.get('screenShake')) this.cameras.main.shake(210, 0.013);
       return this.chaseSystem.health > 0;
-    });
+    }, this.upgrades.tunnelHitLimit);
   }
 
   returnToStreet() {

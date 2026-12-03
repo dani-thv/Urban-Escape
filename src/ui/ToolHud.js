@@ -2,6 +2,7 @@ import { TOOL_ACTIONS, settings, keyLabel } from '../config/Settings.js';
 import { TOOL_CARDS } from '../systems/RunUpgrades.js';
 import { FONT, MENU_TONES } from './UiKit.js';
 import { drawUpgradeIcon } from './UpgradeArt.js';
+import { MaskView } from './MaskView.js';
 
 const SLOT = 41;
 
@@ -9,7 +10,7 @@ export class ToolHud {
   constructor(scene, upgrades, activate) {
     this.upgrades = upgrades;
     this.effects = scene.add.graphics().setDepth(9);
-    this.maskView = scene.add.graphics().setDepth(14);
+    this.maskView = new MaskView(scene);
     this.panel = scene.add.graphics().setDepth(25);
     const style = { fontFamily: FONT, fontSize: '11px', color: MENU_TONES.STR.IVORY };
     this.slots = TOOL_ACTIONS.map((action, i) => {
@@ -37,25 +38,9 @@ export class ToolHud {
     const intensity = Math.min(1, delta / 130);
     this.tint += ((sande ? 1 : 0) - this.tint) * intensity;
     this.effects.clear();
-    this.maskView.clear();
+    this.maskView.update(w, h, delta, mask);
     if (this.tint > 0.006) {
       this.effects.fillStyle(0x487b52, this.tint * 0.22).fillRect(0, 0, w, h);
-    }
-    if (mask) {
-      const progress = Math.min(1, (mask.activation - mask.active) / 0.44);
-      if (progress < 1) {
-        const lift = 1 - (1 - progress) ** 2;
-        const alpha = Math.min(1, (1 - progress) * 4);
-        const center = w / 2;
-        const y = h * (1.10 - lift * 0.60);
-        const pixel = Math.max(7, Math.round(Math.min(w, h) / 68));
-        for (const side of [-1, 1]) {
-          const x = center + side * pixel * 4 - pixel * 1.5;
-          this.maskView.fillStyle(0x4b3329, alpha).fillRect(x, y + pixel * 2, pixel * 3, Math.max(0, h - y));
-          this.maskView.fillStyle(0x745646, alpha).fillRect(x, y, pixel * 3, pixel * 3);
-        }
-        drawUpgradeIcon(this.maskView, 'mask', center, y, pixel, alpha);
-      }
     }
     this.panel.clear();
     this.slots.forEach(({ action, x, zone, key, time }, i) => {

@@ -249,6 +249,7 @@ export class AudioManager {
   /** Silences the growl without tearing it down (used by the pause menu). */
   setAmbientPaused(paused) {
     this.musicPaused = paused;
+    if (paused) this.stopMaskedBreath();
     if (this.scoreBus) {
       this.scoreBus.gain.setTargetAtTime(paused ? 0 : this.scoreLevel, shared.ctx.currentTime, 0.025);
     }
@@ -705,8 +706,41 @@ export class AudioManager {
       this.playImpactTone(shared.sfxBus, time + 0.08, 310, 59, 0.34, 0.10);
     } else {
       this.playImpactTone(shared.sfxBus, time, 510, 190, 0.12, 0.09);
-      this.playCaptureBreath(0.19);
     }
+  }
+
+  playMaskedBreath() {
+    const ctx = shared.ctx;
+    if (!ctx || !shared.noiseBuffer) return;
+    this.stopMaskedBreath();
+    const t = ctx.currentTime;
+    const noise = ctx.createBufferSource();
+    const filter = ctx.createBiquadFilter();
+    const envelope = ctx.createGain();
+    noise.buffer = shared.noiseBuffer;
+    noise.loop = true;
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(390, t);
+    filter.frequency.linearRampToValueAtTime(690, t + 0.48);
+    filter.frequency.linearRampToValueAtTime(320, t + 1.94);
+    envelope.gain.setValueAtTime(0.001, t);
+    envelope.gain.linearRampToValueAtTime(0.15, t + 0.33);
+    envelope.gain.exponentialRampToValueAtTime(0.012, t + 0.83);
+    envelope.gain.linearRampToValueAtTime(0.20, t + 1.23);
+    envelope.gain.exponentialRampToValueAtTime(0.001, t + 1.94);
+    noise.connect(filter).connect(envelope).connect(shared.sfxBus);
+    this.maskedBreath = noise;
+    noise.onended = () => {
+      if (this.maskedBreath === noise) this.maskedBreath = null;
+    };
+    noise.start(t);
+    noise.stop(t + 1.95);
+  }
+
+  stopMaskedBreath() {
+    if (!this.maskedBreath) return;
+    this.maskedBreath.stop();
+    this.maskedBreath = null;
   }
 
   playCrashStun() {
@@ -923,6 +957,7 @@ export class AudioManager {
 
   /** Stops this scene's sounds. The shared AudioContext stays alive for the next scene. */
   destroy() {
+    this.stopMaskedBreath();
     this.stopCaptureVoice();
     this.stopAmbient();
   }

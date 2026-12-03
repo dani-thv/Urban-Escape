@@ -23,7 +23,7 @@ const PATTERN = [
 const clamp = value => Math.min(1, Math.max(0, value));
 
 export class UndergroundRun {
-  constructor(scene, player, audio, onLanding) {
+  constructor(scene, player, audio, onLanding, hitLimit = 2) {
     this.scene = scene;
     this.player = player;
     this.audio = audio;
@@ -33,6 +33,7 @@ export class UndergroundRun {
     this.age = 0;
     this.distance = 0;
     this.hits = 0;
+    this.hitLimit = hitLimit;
     this.speed = 0;
     this.exitLane = Math.floor(Math.random() * 3) - 1;
     this.hitWall = false;
@@ -68,7 +69,7 @@ export class UndergroundRun {
     if (this.mode === 'run') this.advance(delta, actions, speedMultiplier);
     if (this.mode === 'climb' && this.age >= 1.38) return 'surface';
     this.render();
-    return this.hitWall || this.hits >= 2 ? 'caught' : null;
+    return this.hitWall || this.hits >= this.hitLimit ? 'caught' : null;
   }
 
   advance(delta, actions, speedMultiplier) {
@@ -87,7 +88,7 @@ export class UndergroundRun {
         this.hitAge = 0;
         this.audio.playSlimeImpact();
         if (settings.get('screenShake')) this.scene.cameras.main.shake(180, 0.009);
-        if (this.hits >= 2) return;
+        if (this.hits >= this.hitLimit) return;
       }
     }
 

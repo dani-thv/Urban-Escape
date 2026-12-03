@@ -205,7 +205,7 @@ export class HUDScene extends Phaser.Scene {
 
     // 2. Monster Distance Bar
     const monsterDist = chase.monsterDistance;
-    const remaining = underground ? 1 - underground.hits / 2 : 1 - chase.getMonsterDangerRatio();
+    const remaining = underground ? 1 - underground.hits / underground.hitLimit : 1 - chase.getMonsterDangerRatio();
     const dangerWidth = Math.round(Math.max(0, 186 * remaining));
     const monsterColor = underground ? (underground.hits ? 0x823c38 : 0x9c764e) :
       (monsterDist < 40 ? 0x823c38 : (monsterDist < 70 ? 0x9c764e : 0x777766));
@@ -221,7 +221,7 @@ export class HUDScene extends Phaser.Scene {
 
     // setText is a no-op when the string is unchanged, so these are cheap
     if (underground) {
-      this.monsterText.setText(`GOLPES  ${underground.hits}/2`);
+      this.monsterText.setText(`GOLPES  ${underground.hits}/${underground.hitLimit}`);
     } else if (panic > 0) {
       this.monsterText.setText('SAL DEL CARRIL');
     } else if (monsterDist < 30) {
