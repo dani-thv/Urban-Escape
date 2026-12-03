@@ -56,6 +56,7 @@ export class WorldObject {
   spawn(laneIndex, z = GAME_CONSTANTS.SPAWN_Z) {
     this.laneIndex = laneIndex;
     this.z = z;
+    this.drawDistance = Math.max(z, GAME_CONSTANTS.Z_MAX);
     this.previousZ = z;
     this.worldY = this.baseY;
     this.hoverPhase = Math.random() * Math.PI * 2;
@@ -140,7 +141,7 @@ export class WorldObject {
 
     const proj = PerspectiveEngine.project(this.laneIndex, this.worldY, this.z, playerX, cameraY, PROJ);
 
-    if (!proj.visible) {
+    if (this.z < GAME_CONSTANTS.Z_MIN || this.z > this.drawDistance) {
       this.sprite.setVisible(false);
       if (this.particles) this.particles.clear();
       return;
@@ -160,14 +161,14 @@ export class WorldObject {
 
     // Closer objects appear in front (offset keeps them above road and scenery).
     // Only touch depth when it changes: setDepth forces a display-list re-sort.
-    const depth = 10 + Math.round(GAME_CONSTANTS.Z_MAX - this.z);
+    const depth = 10 + Math.max(0, Math.round(GAME_CONSTANTS.Z_MAX - this.z));
     if (depth !== this.lastDepth) {
       sprite.setDepth(depth);
       this.lastDepth = depth;
     }
 
     // Comic fade-in near horizon
-    const alpha = this.z > 800 ? Phaser.Math.Clamp((1000 - this.z) / 200, 0, 1) : 1;
+    const alpha = Phaser.Math.Clamp((this.drawDistance - this.z) / 200, 0, 1);
     if (alpha !== this.lastAlpha) {
       sprite.setAlpha(alpha);
       this.lastAlpha = alpha;

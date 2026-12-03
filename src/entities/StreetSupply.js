@@ -13,6 +13,7 @@ const WRECKAGE = [
 const BOARDS = ['..w....w.', '..W....w.', '.ww...ww.', 'wwWwWwWww', 'w.w.w.w.w', 'w.W.w.W.w', 'wwwwWwwww', '.w.w.w.w.', 'wwwwwwwww'];
 const MATERIAL = { w: 0x71513a, W: 0xc2a078, m: 0x35322e, s: 0x4b473f, t: 0x1b1917, i: 0x4a4c47, I: 0x74766e };
 const COLLAPSE_TIME = 0.55;
+const ARRIVAL_TIME = 0.62;
 
 export class StreetSupply {
   constructor(scene, type) {
@@ -29,12 +30,24 @@ export class StreetSupply {
     this.fragile = fragile;
     this.collected = false;
     this.dust = 0;
+    this.age = 0;
+    this.arrivalSound = false;
   }
 
   update(delta, speed) {
     this.previousZ = this.z;
     this.z -= delta * speed;
     this.dust = Math.max(0, this.dust - delta);
+    if (this.type === SCRAP && this.laneIndex === 0 && this.age < 0.34 && this.age + delta >= 0.34) {
+      this.arrivalSound = true;
+    }
+    this.age += delta;
+  }
+
+  consumeArrivalSound() {
+    const pending = this.arrivalSound;
+    this.arrivalSound = false;
+    return pending;
   }
 
   get intact() { return this.type === SCRAP && (!this.fragile || this.health > 0); }
@@ -65,25 +78,38 @@ export class StreetSupply {
     const size = WORLD.LANE_WIDTH / 9 * scale;
     if (this.intact) {
       const sprite = this.fragile ? BOARDS : WRECKAGE[this.laneIndex === -1 ? 0 : 1];
-      g.fillStyle(0x090807, 0.6);
+      const arrival = Math.min(1, this.age / ARRIVAL_TIME);
+      const opacity = Math.min(1, arrival * 2.2);
+      g.fillStyle(0x090807, 0.6 * opacity);
       g.fillRect(x - size * 4.5, y - size * 0.25, size * 9, size * 0.52);
       sprite.forEach((row, r) => {
         for (let c = 0; c < row.length; c++) {
           const tile = row[c];
           const color = this.fragile && tile === 'W' && this.health < this.maxHealth ? 0x9e6151 : MATERIAL[tile];
           if (!color) continue;
-          g.fillStyle(color, 1);
+          const landing = Math.min(1, Math.max(0, arrival * 1.65 - (c % 3) * 0.22 - (8 - r) * 0.035));
+          const lift = (1 - landing) ** 2 * (3 + (c + r) % 3) * size;
+          const bounce = Math.max(0, 1 - Math.abs(arrival - 0.73) * 9) * size * 0.24;
+          g.fillStyle(color, opacity);
           const left = Math.round(x + (c - 4.5) * size);
-          const top = Math.round(y + (r - 9) * size);
-          g.fillRect(left, top, Math.round(x + (c - 3.5) * size) - left, Math.round(y + (r - 8) * size) - top);
+          const top = Math.round(y + (r - 9) * size - lift - bounce);
+          g.fillRect(left, top, Math.round(x + (c - 3.5) * size) - left, Math.round(y + (r - 8) * size - lift - bounce) - top);
         }
       });
       if (this.fragile) {
         const shots = this.health / PISTOL_DAMAGE;
         const max = this.maxHealth / PISTOL_DAMAGE;
         for (let i = 0; i < max; i++) {
-          g.fillStyle(i < shots ? 0xd1b27c : 0x3d3029, 1);
+          g.fillStyle(i < shots ? 0xd1b27c : 0x3d3029, Math.max(0, (arrival - 0.65) / 0.35));
           g.fillRect(x + (i - max / 2) * size, y - size * 10, size * 0.72, Math.max(1, size * 0.26));
+        }
+      }
+      if (arrival > 0.48 && arrival < 1) {
+        const spread = (arrival - 0.48) / 0.52;
+        g.fillStyle(0x8f7960, 0.44 * (1 - spread));
+        for (let i = -3; i <= 3; i++) {
+          g.fillRect(x + (i * (1.2 + spread) - 0.2) * size, y - (0.4 + Math.sin(spread * Math.PI)) * size,
+            size * 0.4, Math.max(1, size * 0.24));
         }
       }
     }

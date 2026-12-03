@@ -3,7 +3,7 @@ import { GAME_CONSTANTS, ASSET_KEYS, VIEW } from '../config/GameConfig.js';
 import { settings } from '../config/Settings.js';
 import { PerspectiveEngine } from '../systems/PerspectiveEngine.js';
 import { ChaseSystem } from '../systems/ChaseSystem.js';
-import { SCRAP_DEPTH, SpawnerSystem } from '../systems/SpawnerSystem.js';
+import { SpawnerSystem } from '../systems/SpawnerSystem.js';
 import { Pistol } from '../systems/Pistol.js';
 import { AMMO, SCRAP } from '../entities/StreetSupply.js';
 import { AudioManager } from '../systems/AudioManager.js';
@@ -146,7 +146,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   renderRoadAndParallax(deltaSeconds) {
-    const { LANE_WIDTH, Z_MIN, Z_MAX, BASE_WORLD_Y } = GAME_CONSTANTS;
+    const { LANE_WIDTH, Z_MIN, BASE_WORLD_Y, STREET_DEPTH } = GAME_CONSTANTS;
     const playerX = this.playerState.playerX;
     const cameraY = this.playerState.cameraY;
     const zoom = VIEW.zoom;
@@ -162,15 +162,15 @@ export class GameScene extends Phaser.Scene {
     const g = this.roadGraphics;
     g.clear();
 
-    // Projected road corners at horizon (Z_MAX) and near camera (Z_MIN)
+    // Both road edges and lane markings share the same depth.
     const project = PerspectiveEngine.project;
     const leftNear = project(-ROAD_HALF_WIDTH, BASE_WORLD_Y, Z_MIN, playerX, cameraY, P[0]);
     const rightNear = project(ROAD_HALF_WIDTH, BASE_WORLD_Y, Z_MIN, playerX, cameraY, P[1]);
-    const leftFar = project(-ROAD_HALF_WIDTH, BASE_WORLD_Y, SCRAP_DEPTH, playerX, cameraY, P[2]);
-    const rightFar = project(ROAD_HALF_WIDTH, BASE_WORLD_Y, SCRAP_DEPTH, playerX, cameraY, P[3]);
-    const curbLeftFar = project(-SIDEWALK_EDGE, BASE_WORLD_Y, SCRAP_DEPTH, playerX, cameraY, P[4]);
+    const leftFar = project(-ROAD_HALF_WIDTH, BASE_WORLD_Y, STREET_DEPTH, playerX, cameraY, P[2]);
+    const rightFar = project(ROAD_HALF_WIDTH, BASE_WORLD_Y, STREET_DEPTH, playerX, cameraY, P[3]);
+    const curbLeftFar = project(-SIDEWALK_EDGE, BASE_WORLD_Y, STREET_DEPTH, playerX, cameraY, P[4]);
     const curbLeftNear = project(-SIDEWALK_EDGE, BASE_WORLD_Y, Z_MIN, playerX, cameraY, P[5]);
-    const curbRightFar = project(SIDEWALK_EDGE, BASE_WORLD_Y, SCRAP_DEPTH, playerX, cameraY, P[6]);
+    const curbRightFar = project(SIDEWALK_EDGE, BASE_WORLD_Y, STREET_DEPTH, playerX, cameraY, P[6]);
     const curbRightNear = project(SIDEWALK_EDGE, BASE_WORLD_Y, Z_MIN, playerX, cameraY, P[7]);
 
     // Main asphalt surface
@@ -203,25 +203,28 @@ export class GameScene extends Phaser.Scene {
     g.lineBetween(leftFar.x, leftFar.y, leftNear.x, leftNear.y);
     g.lineBetween(rightFar.x, rightFar.y, rightNear.x, rightNear.y);
 
-    // Lane dividers: pseudo-3D dashed lines. Both dividers share the same depth
-    // per segment, so they are drawn together and the line style only changes
-    // when the (rounded) stroke width changes.
+    // Fade the dashes as they shrink into the distance, keeping the same spacing.
     const p1 = P[0];
     const p2 = P[1];
     let currentWidth = -1;
-    for (let z = Z_MAX; z >= Z_MIN; z -= this.segmentLength) {
-      const segZ = z + this.roadZOffset;
-      if (segZ > Z_MAX || segZ < Z_MIN) continue;
-      const nextZ = Math.max(Z_MIN, segZ - (this.segmentLength * 0.45));
+    let currentAlpha = -1;
+    for (let z = STREET_DEPTH + this.roadZOffset; z > Z_MIN; z -= this.segmentLength) {
+      const segZ = Math.min(STREET_DEPTH, z);
+      const nextZ = Math.max(Z_MIN, z - this.segmentLength * 0.45);
+      if (nextZ >= segZ) continue;
+      const visibility = 1 - (segZ - Z_MIN) / (STREET_DEPTH - Z_MIN);
+      const alpha = Math.round(0.85 * Math.min(1, visibility * 1.45) * 32) / 32;
+      if (alpha === 0) continue;
 
       for (const laneDiv of DIVIDERS) {
         project(laneDiv, BASE_WORLD_Y, segZ, playerX, cameraY, p1);
         project(laneDiv, BASE_WORLD_Y, nextZ, playerX, cameraY, p2);
 
         const strokeW = Math.max(1, Math.round(6 * p2.scale * 2) / 2);
-        if (strokeW !== currentWidth) {
-          g.lineStyle(strokeW, 0x8e8677, 0.85);
+        if (strokeW !== currentWidth || alpha !== currentAlpha) {
+          g.lineStyle(strokeW, 0x8e8677, alpha);
           currentWidth = strokeW;
+          currentAlpha = alpha;
         }
         g.lineBetween(p1.x, p1.y, p2.x, p2.y);
       }
@@ -240,6 +243,7 @@ export class GameScene extends Phaser.Scene {
       obj.render(playerX, cameraY);
 
       if (obj.type === SCRAP) {
+        if (obj.consumeArrivalSound()) this.audioManager.playPistolCue('arrival');
         if (obj.intact && obj.reaches(lane)) {
           this.triggerGameOver('scrap');
           return;
@@ -288,7 +292,7 @@ export class GameScene extends Phaser.Scene {
     const lane = Math.round(this.playerState.playerX / GAME_CONSTANTS.LANE_WIDTH);
     let target = null;
     for (const object of this.spawnerSystem.getActiveObjects()) {
-      if (!object.intact || object.laneIndex !== lane || object.z > SCRAP_DEPTH ||
+      if (!object.intact || object.laneIndex !== lane || object.z > GAME_CONSTANTS.SCRAP_SPAWN_Z ||
         object.z < GAME_CONSTANTS.DESPAWN_Z) continue;
       if (!target || object.z < target.z) target = object;
     }

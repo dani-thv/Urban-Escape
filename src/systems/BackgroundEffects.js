@@ -9,10 +9,8 @@ import { settings } from '../config/Settings.js';
 import { PerspectiveEngine } from './PerspectiveEngine.js';
 import { BackgroundUFO } from '../entities/BackgroundUFO.js';
 
-const VISIBLE_BUILDING_SPANS = 5;
-// Keep one spare segment so the near wall remains until its far edge passes.
-const BUILDINGS_PER_SIDE = VISIBLE_BUILDING_SPANS + 1;
-const BUILDING_SPACING = (GAME_CONSTANTS.Z_MAX - GAME_CONSTANTS.Z_MIN) / VISIBLE_BUILDING_SPANS;
+const BUILDING_SPACING = (GAME_CONSTANTS.Z_MAX - GAME_CONSTANTS.Z_MIN) / 5;
+const BUILDINGS_PER_SIDE = Math.ceil((GAME_CONSTANTS.STREET_DEPTH - GAME_CONSTANTS.Z_MIN) / BUILDING_SPACING) + 1;
 const BUILDING_LANE = GAME_CONSTANTS.SIDEWALK_EDGE_LANE;
 const BUILDING_DEPTH = BUILDING_SPACING + 2;
 const FOG_KEY = 'street_fog';
@@ -216,11 +214,15 @@ export class BackgroundEffects {
       if (b.z + BUILDING_SPACING <= Z_MIN) {
         b.z += BUILDINGS_PER_SIDE * BUILDING_SPACING;
         this.randomizeBuilding(b);
+        b.signPending = true;
+        recycled = true;
+      }
+      if (b.signPending && b.z < GAME_CONSTANTS.Z_MAX) {
+        b.signPending = false;
         if (--this.signSpacing <= 0) {
           b.sign = Phaser.Math.RND.pick(SIGNS);
           this.signSpacing = Phaser.Math.Between(10, 16);
         }
-        recycled = true;
       }
     }
     // Order only changes when a building wraps to the back
@@ -235,7 +237,7 @@ export class BackgroundEffects {
   drawBuilding(g, b, playerX, cameraY, quality) {
     const ground = GAME_CONSTANTS.BASE_WORLD_Y;
     const lane = b.side * BUILDING_LANE;
-    const zFar = Math.min(GAME_CONSTANTS.Z_MAX, b.z + BUILDING_DEPTH);
+    const zFar = Math.min(GAME_CONSTANTS.STREET_DEPTH, b.z + BUILDING_DEPTH);
     const zNear = Math.max(GAME_CONSTANTS.Z_MIN, b.z);
     if (zFar <= zNear) return;
 
@@ -255,7 +257,7 @@ export class BackgroundEffects {
     project(lane, ground - b.height, zFar, playerX, cameraY, roofFar);
     g.fillStyle(FACADE_COLORS[b.facade], 1);
     g.fillPoints(points, true);
-    g.lineStyle(2, COLORS.ASPHALT_BLACK, 1);
+    g.lineStyle(zNear > GAME_CONSTANTS.Z_MAX ? 1 : 2, COLORS.ASPHALT_BLACK, 1);
     g.beginPath();
     g.moveTo(baseNear.x, baseNear.y);
     g.lineTo(roofNear.x, roofNear.y);
@@ -264,8 +266,9 @@ export class BackgroundEffects {
     g.strokePath();
 
     const middleZ = (zNear + zFar) / 2;
-    if (b.sign) this.drawNeonSign(g, b, PerspectiveEngine.projectTemp(lane, ground - b.height * 0.50, middleZ, playerX, cameraY));
     if (b.hasLamp) this.drawStreetlamp(g, b, middleZ, playerX, cameraY);
+    if (middleZ > GAME_CONSTANTS.Z_MAX * 1.25) return;
+    if (b.sign) this.drawNeonSign(g, b, PerspectiveEngine.projectTemp(lane, ground - b.height * 0.50, middleZ, playerX, cameraY));
     const peek = (this.time + b.blink) % 5.8;
     if (b.hasRoofWatcher && peek > 3.1 && peek < 4.8) {
       const roof = PerspectiveEngine.projectTemp(lane, ground - b.height, middleZ, playerX, cameraY);
@@ -334,6 +337,15 @@ export class BackgroundEffects {
     const ground = GAME_CONSTANTS.BASE_WORLD_Y;
     const foot = PerspectiveEngine.project(lane, ground, z, playerX, cameraY, this.lampPoints[0]);
     const top = PerspectiveEngine.project(lane, ground - 215, z, playerX, cameraY, this.lampPoints[1]);
+    if (z > GAME_CONSTANTS.Z_MAX * 1.25) {
+      if (top.x >= 0 && top.x < VIEW.width) {
+        const depth = Math.max(0, 1 - z / GAME_CONSTANTS.STREET_DEPTH);
+        const x = Math.round(top.x);
+        g.fillStyle(0x383128, depth).fillRect(x, Math.round(top.y), 1, foot.y - top.y);
+        g.fillStyle(0xb78e5a, depth).fillRect(x - building.side * 2, Math.round(top.y), 2, 1);
+      }
+      return;
+    }
     const unit = Math.max(1, Math.round(3 * top.scale));
     if (top.x < -unit * 24 || top.x > VIEW.width + unit * 24) return;
     const x = Math.round(top.x);

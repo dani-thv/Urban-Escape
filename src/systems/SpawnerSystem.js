@@ -7,7 +7,6 @@ import { AMMO, SCRAP, StreetSupply } from '../entities/StreetSupply.js';
 import { PISTOL_DAMAGE } from './Pistol.js';
 
 const LANES = [-1, 0, 1];
-export const SCRAP_DEPTH = 3000;
 
 export class SpawnerSystem {
   constructor(scene, chaseSystem, pistol) {
@@ -119,8 +118,9 @@ export class SpawnerSystem {
       const weakLane = this.barricades === 0 ? 0 : Phaser.Math.RND.pick(LANES);
       this.nextScrapWave = wave + Phaser.Math.Between(5, 8);
       this.barricades++;
-      for (const lane of LANES) this.spawnObject(SCRAP, lane, SCRAP_DEPTH, health, false, lane === weakLane);
-      return SCRAP_DEPTH - GAME_CONSTANTS.SPAWN_Z + 320;
+      for (const lane of LANES) this.spawnObject(SCRAP, lane, GAME_CONSTANTS.SCRAP_SPAWN_Z, health, false, lane === weakLane);
+      if (this.barricades > 1) this.spawnObject(this.randomObstacleType(), weakLane, GAME_CONSTANTS.SCRAP_SPAWN_Z - 1100);
+      return GAME_CONSTANTS.SCRAP_SPAWN_Z - GAME_CONSTANTS.SPAWN_Z + 320;
     }
 
     const previousLane = this.safeLane;

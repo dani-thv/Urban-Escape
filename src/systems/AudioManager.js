@@ -740,6 +740,10 @@ export class AudioManager {
       case 'metal':
         this.playImpactTone(output, time, 1350, 790, 0.09, 0.10);
         break;
+      case 'arrival':
+        noise(time, 690, 220, 0.14, 0.12);
+        this.playImpactTone(output, time + 0.035, 520, 155, 0.12, 0.08);
+        break;
       case 'collapse':
         noise(time, 470, 110, 0.28, 0.24);
         this.playImpactTone(output, time, 96, 31, 0.23, 0.18);
