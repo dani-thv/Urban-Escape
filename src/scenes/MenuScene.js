@@ -3,6 +3,8 @@ import { settings } from '../config/Settings.js';
 import { AudioManager } from '../systems/AudioManager.js';
 import { FONT, MENU_TONES, bindResize, MenuNavigator } from '../ui/UiKit.js';
 import { drawMenuRoom } from '../ui/MenuRoom.js';
+import { drawPixelIcon } from '../ui/PixelIcons.js';
+import { isTutorialCompleted } from '../systems/Tutorial.js';
 
 export const BEST_DISTANCE_KEY = 'urbanEscape.bestDistance';
 
@@ -24,19 +26,23 @@ export class MenuScene extends Phaser.Scene {
     });
     this.title = this.add.image(0, 0, 'lnx_wordmark').setOrigin(0, 0);
     const best = Number(localStorage.getItem(BEST_DISTANCE_KEY) || 0);
-    this.footer = this.add.text(0, 0, best > 0 ? `RECORD  ${best} m  /  FLECHAS + ENTER` : 'FLECHAS + ENTER', {
+    this.footer = this.add.text(0, 0, best > 0 ? `RECORD  ${best} m  /  WASD + J` : 'WASD + J', {
       fontFamily: FONT, fontSize: '15px', color: MENU_TONES.STR.MUTED
     });
 
     const startMusic = () => this.audio.startMusic('menu');
+    const openModal = (sceneKey) => {
+      this.nav.enabled = false;
+      this.scene.pause();
+      this.scene.launch(sceneKey, { returnTo: 'MenuScene' });
+    };
+    const highlightTutorial = !isTutorialCompleted();
     this.buttons = [
-      this.createChoice('JUGAR', () => this.scene.start('GameScene', { trial: null })),
-      this.createChoice('PRUEBAS', () => this.scene.start('TrialScene', {})),
-      this.createChoice('AJUSTES', () => {
-        this.nav.enabled = false;
-        this.scene.pause();
-        this.scene.launch('SettingsScene', { returnTo: 'MenuScene' });
-      })
+      this.createChoice('JUGAR', () => this.scene.start('GameScene', { tutorial: false })),
+      this.createChoice('TUTORIAL', () => this.scene.start('GameScene', { tutorial: true }), null, highlightTutorial),
+      this.createChoice('LOGROS', () => openModal('AchievementsScene'), 'trophy'),
+      this.createChoice('ALMANAQUE', () => openModal('AlmanacScene'), 'book'),
+      this.createChoice('AJUSTES', () => openModal('SettingsScene'))
     ];
     this.nav = new MenuNavigator(this, this.buttons, { onMove: () => this.audio.playUiMove() });
     bindResize(this, (w, h) => this.layout(w, h));
@@ -55,17 +61,30 @@ export class MenuScene extends Phaser.Scene {
     }
   }
 
-  createChoice(label, activate) {
-    const row = this.add.container(0, 0).setSize(224, 48);
-    const hit = this.add.rectangle(0, 0, 224, 48).setOrigin(0, 0.5).setInteractive({ useHandCursor: true });
+  createChoice(label, activate, iconId = null, highlight = false) {
+    const row = this.add.container(0, 0).setSize(270, 44);
+    const hit = this.add.rectangle(0, 0, 270, 44).setOrigin(0, 0.5).setInteractive({ useHandCursor: true });
     const marker = this.add.rectangle(0, 0, 7, 7, MENU_TONES.AMBER).setOrigin(0, 0.5);
-    const text = this.add.text(22, 0, label, {
-      fontFamily: FONT, fontSize: '23px', fontStyle: 'bold'
+    const icon = iconId ? this.add.graphics() : null;
+    const textX = iconId ? 48 : 22;
+    const text = this.add.text(textX, 0, label, {
+      fontFamily: FONT, fontSize: '22px', fontStyle: 'bold'
     }).setOrigin(0, 0.5);
-    row.add([hit, marker, text]);
+    const badge = highlight
+      ? this.add.text(textX + text.width + 12, 0, 'NUEVO', {
+        fontFamily: FONT, fontSize: '11px', fontStyle: '900',
+        color: MENU_TONES.STR.INK, backgroundColor: MENU_TONES.STR.AMBER,
+        padding: { x: 5, y: 2 }
+      }).setOrigin(0, 0.5)
+      : null;
+    row.add([hit, marker, ...(icon ? [icon] : []), text, ...(badge ? [badge] : [])]);
     row.setFocused = focused => {
       marker.setVisible(focused);
-      text.setColor(focused ? MENU_TONES.STR.IVORY : MENU_TONES.STR.MUTED);
+      text.setColor(focused ? MENU_TONES.STR.IVORY : (highlight ? MENU_TONES.STR.AMBER : MENU_TONES.STR.MUTED));
+      if (icon) {
+        icon.clear();
+        drawPixelIcon(icon, iconId, 28, 0, 2, focused ? {} : { alpha: 0.6 });
+      }
     };
     row.activate = () => {
       this.audio.playUiMove();
@@ -85,11 +104,11 @@ export class MenuScene extends Phaser.Scene {
     }
     const scale = Math.min(w / 1280, h / 720, 1.45);
     const x = Math.round(w * 0.105);
-    const y = Math.round(h * 0.25);
+    const y = Math.round(h * 0.22);
     this.kicker.setPosition(x, y).setScale(scale);
     this.title.setPosition(x, y + 40 * scale).setScale(scale);
-    this.buttons.forEach((row, i) => row.setPosition(x, y + (188 + 49 * i) * scale).setScale(scale));
-    this.footer.setPosition(x, h - 52 * scale).setScale(scale);
+    this.buttons.forEach((row, i) => row.setPosition(x, y + (182 + 44 * i) * scale).setScale(scale));
+    this.footer.setPosition(x, h - 46 * scale).setScale(scale);
   }
 
   update(_time, delta) {

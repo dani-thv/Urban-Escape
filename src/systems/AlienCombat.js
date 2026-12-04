@@ -4,6 +4,7 @@ import { ALIEN } from '../entities/RoadAlien.js';
 import { motionTime } from './SegmentRules.js';
 import { settings } from '../config/Settings.js';
 import { drawAlienGrip, drawFire, drawMaulerFist, drawWingTalons } from '../ui/AlienArt.js';
+import { Achievements } from './Achievements.js';
 
 const CONTACT = WORLD.COLLISION_Z_THRESHOLD;
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -57,8 +58,12 @@ export class AlienCombat {
     if (amount <= 0) return false;
     const fireMultiplier = id === 'ember' ? 1 - upgrades.fireResistance : 1;
     chase.takeDamage(amount, 0, fireMultiplier);
+    if (!this.scene.tutorialMode && chase.health > 0) {
+      Achievements.notify('damage_taken', { health: chase.health, tutorial: false });
+    }
     if (chase.health <= 0) {
-      this.scene.triggerGameOver(id);
+      const detailed = id === 'ember' ? (sustained ? 'ember-burn' : 'ember-hit') : id;
+      this.scene.triggerGameOver(id, detailed);
     } else if (!sustained || this.age >= this.nextPainAt) {
       audio.playAlienPain(id, sustained);
       this.nextPainAt = this.age + 0.66;

@@ -31,7 +31,6 @@ export const MOVEMENT_CONFIG = {
 };
 
 export const ALIEN_CONFIG = {
-  trialHealth: 18,
   maxTier: 6,
   firstSecond: 8,
   interval: [4.1, 6.5],

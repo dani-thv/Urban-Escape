@@ -4,6 +4,7 @@ import { settings } from '../config/Settings.js';
 import { SCRAP } from '../entities/StreetSupply.js';
 import { OBJECT_TYPES } from '../entities/WorldObject.js';
 import { PerspectiveEngine } from './PerspectiveEngine.js';
+import { Achievements } from './Achievements.js';
 
 const { hammer, jumpPad } = CARD_CONFIG.tools;
 const BREAKABLE = new Set([OBJECT_TYPES.CAR, OBJECT_TYPES.BARRIER_JUMP, OBJECT_TYPES.FOOD_STAND_DUCK]);
@@ -56,7 +57,8 @@ export class RoadTools {
     if (!upgrades.parrying) chaseSystem.takeDamage(jumpPad.landingDamage[this.padLevel - 1], 0);
     audioManager.playRoadToolCue('landing');
     if (settings.get('screenShake')) this.scene.cameras.main.shake(190, 0.012);
-    if (chaseSystem.health <= 0) this.scene.triggerGameOver();
+    if (chaseSystem.health <= 0) this.scene.triggerGameOver(undefined, 'jumpPad');
+    else if (!this.scene.tutorialMode) Achievements.notify('damage_taken', { health: chaseSystem.health, tutorial: false });
   }
 
   update(delta, travel) {
@@ -71,7 +73,7 @@ export class RoadTools {
       swing.age += delta;
       let target = null;
       for (const object of spawnerSystem.getActiveObjects()) {
-        if (object.laneIndex !== swing.lane || object.z > hammer.reach[swing.level - 1] ||
+        if (object.homunculus || object.laneIndex !== swing.lane || object.z > hammer.reach[swing.level - 1] ||
             object.previousZ < WORLD.DESPAWN_Z) continue;
         if (swing.follow && (object.type === SCRAP || object.type === OBJECT_TYPES.CAR)) continue;
         const breakable = object.type === SCRAP ? object.intact && !object.scrapRow.bypassed : BREAKABLE.has(object.type) && !object.collected;
@@ -83,6 +85,7 @@ export class RoadTools {
         if (target) {
           if (target.type === SCRAP) target.demolish();
           else target.collected = true;
+          if (!this.scene.tutorialMode) Achievements.notify('hammer_demolish', { tutorial: false });
           if (swing.level >= hammer.followThroughLevel && !swing.follow) {
             this.swing = { ...swing, follow: true, age: 0 };
           }

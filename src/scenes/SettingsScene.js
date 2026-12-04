@@ -101,7 +101,7 @@ export class SettingsScene extends Phaser.Scene {
     items.push(resetBtn, backBtn);
     content.push(resetBtn, backBtn);
 
-    const hint = this.add.text(0, y + 50, '↑↓ elegir opción  ·  ←→ cambiar valor  ·  ESC volver', {
+    const hint = this.add.text(0, y + 50, 'WASD navegar / cambiar valor  ·  J elegir  ·  ESC volver', {
       fontFamily: FONT, fontSize: '13px', fontStyle: '700', color: MENU_TONES.STR.MUTED
     }).setOrigin(0.5);
     content.push(hint);

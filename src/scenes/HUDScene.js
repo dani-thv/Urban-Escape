@@ -17,7 +17,6 @@ export class HUDScene extends Phaser.Scene {
     this.getUnderground = data.getUnderground;
     this.boss = data.boss;
     this.alienCombat = data.alienCombat;
-    this.trialStatus = data.trialStatus;
     this.showPistolTip = data.showPistolTip;
     this.pistolView = new PistolView(this, data.pistol);
     this.toolHud = new ToolHud(this, data.upgrades, data.activateTool, data.player, data.showAirEmote);
@@ -293,8 +292,6 @@ export class HUDScene extends Phaser.Scene {
       this.monsterText.setText('ATURDIDO');
     } else if (this.alienCombat.burn) {
       this.monsterText.setText('QUEMADURA');
-    } else if (this.trialStatus) {
-      this.monsterText.setText(this.trialStatus());
     } else if (panic > 0) {
       this.monsterText.setText('SAL DEL CARRIL');
     } else if (monsterDist < 30) {
@@ -309,7 +306,7 @@ export class HUDScene extends Phaser.Scene {
     this.textTimer -= delta;
     if (this.textTimer <= 0) {
       this.textTimer = TEXT_REFRESH_MS;
-      const roadSpeed = this.alienCombat.captive ? 0 : chase.playerSpeed;
+      const roadSpeed = this.alienCombat.captive || boss?.captive ? 0 : chase.playerSpeed;
       this.speedText.setText(`${Math.round((underground?.speed ?? roadSpeed) / 5) * 5} KM/H`);
       this.distanceText.setText(`${Math.floor(chase.totalDistanceMeters)} m`);
 

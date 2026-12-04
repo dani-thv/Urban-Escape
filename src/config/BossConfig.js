@@ -13,6 +13,9 @@ export const BOSS_CONFIG = {
   acidFlight: 0.52,
   acidDepth: 150,
   acidRadius: 0.34,
+  parkourLead: 1.18,
+  parkourGap: 0.98,
+  capture: { warning: 0.85, rounds: 3, initialDamage: 12, squeezeDamage: 6, firstSqueeze: 4, interval: 2 },
   damage: { slam: 26, low: 22, whip: 24, acid: 16 },
   phases: [
     { hp: 175, warning: 1.25, exposure: 2.8, patterns: [

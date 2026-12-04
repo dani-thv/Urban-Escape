@@ -55,7 +55,7 @@ export class WorldObject {
   /** Activates this (pooled) instance at the far end of a lane. */
   spawn(laneIndex, z = GAME_CONSTANTS.SPAWN_Z) {
     this.laneIndex = laneIndex;
-    this.wingObstacle = false;
+    this.homunculus = null;
     this.passedOver = false;
     this.z = z;
     this.drawDistance = Math.max(z, GAME_CONSTANTS.Z_MAX);
@@ -135,7 +135,7 @@ export class WorldObject {
   }
 
   render(playerX, cameraY) {
-    if (this.despawned || this.collected) {
+    if (this.despawned || this.collected || this.homunculus) {
       this.sprite.setVisible(false);
       if (this.particles) this.particles.clear();
       return;
@@ -219,7 +219,7 @@ export class WorldObject {
     // Must be in the same lane (continuous distance between player X and object lane X)
     const objectWorldX = this.laneIndex * GAME_CONSTANTS.LANE_WIDTH;
     const lateralDist = Math.abs(player.playerX - objectWorldX);
-    const tolerance = this.type === OBJECT_TYPES.HEAL_ITEM ? pickupTolerance : 0.42;
+    const tolerance = this.homunculus ? 0.505 : this.type === OBJECT_TYPES.HEAL_ITEM ? pickupTolerance : 0.42;
     if (lateralDist >= GAME_CONSTANTS.LANE_WIDTH * tolerance) {
       return NO_COLLISION;
     }
@@ -227,7 +227,7 @@ export class WorldObject {
     // Lane match! Now check vertical dodging mechanics per object type
     switch (this.type) {
       case OBJECT_TYPES.CAR:
-        if (padAirborne) this.passedOver = true;
+        if (padAirborne && !this.homunculus) this.passedOver = true;
         if (this.passedOver) return NO_COLLISION;
         this.collected = true;
         return { collided: true, type: this.type, action: 'damage', damage: GAME_CONSTANTS.CAR_DAMAGE };
@@ -242,7 +242,7 @@ export class WorldObject {
       }
 
       case OBJECT_TYPES.FOOD_STAND_DUCK: {
-        if (aboveTraffic) return NO_COLLISION;
+        if (aboveTraffic && !this.homunculus) return NO_COLLISION;
         // High awning: dodged if the player is ducking
         if (player.isDucking && player.duckFactor > 0.45) {
           return NO_COLLISION;

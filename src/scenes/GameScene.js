@@ -1,8 +1,7 @@
 import Phaser from 'phaser';
 import { GAME_CONSTANTS, ASSET_KEYS, VIEW } from '../config/GameConfig.js';
-import { ALIEN_CONFIG, CARD_CONFIG, ECONOMY, MONSTER_CONFIG } from '../config/GameplayBalance.js';
-import { keyLabel, settings, TOOL_ACTIONS } from '../config/Settings.js';
-import { TOOL_TRIALS } from '../config/ToolTrials.js';
+import { CARD_CONFIG, ECONOMY, MONSTER_CONFIG } from '../config/GameplayBalance.js';
+import { settings } from '../config/Settings.js';
 import { PerspectiveEngine } from '../systems/PerspectiveEngine.js';
 import { ChaseSystem } from '../systems/ChaseSystem.js';
 import { SpawnerSystem } from '../systems/SpawnerSystem.js';
@@ -24,6 +23,29 @@ import { ALIEN } from '../entities/RoadAlien.js';
 import { bindResize } from '../ui/UiKit.js';
 import { Homunculus } from '../systems/Homunculus.js';
 import { BOSS_CONFIG } from '../config/BossConfig.js';
+import { OBJECT_TYPES } from '../entities/WorldObject.js';
+import { Achievements } from '../systems/Achievements.js';
+import { Almanac } from '../systems/Almanac.js';
+import { TutorialController } from '../systems/Tutorial.js';
+
+const OBJECT_ALMANAC = {
+  [OBJECT_TYPES.CAR]: 'car',
+  [OBJECT_TYPES.BARRIER_JUMP]: 'barrier',
+  [OBJECT_TYPES.FOOD_STAND_DUCK]: 'stand',
+  [OBJECT_TYPES.SHORTCUT]: 'shortcut',
+  [OBJECT_TYPES.HEAL_ITEM]: 'heal',
+  [SCRAP]: 'scrap',
+  [AMMO]: 'ammo',
+  [ROAD_HOLE]: 'hole',
+  [FISSURE]: 'fissure'
+};
+
+const DEATH_ALMANAC = {
+  scrap: 'scrap', car: 'car', barrier: 'barrier', stand: 'stand',
+  'underground-fall': 'hole', underground: 'lnx', tentacles: 'fissure',
+  mauler: 'mauler', cocoon: 'cocoon', 'ember-hit': 'ember', 'ember-burn': 'ember',
+  wing: 'wing', caught: 'lnx', 'homunculus-acid': 'homunculus', 'homunculus-slam': 'homunculus'
+};
 
 const ROAD_HALF_WIDTH = 1.75; // In lanes
 const SIDEWALK_EDGE = GAME_CONSTANTS.SIDEWALK_EDGE_LANE;
@@ -37,11 +59,11 @@ export class GameScene extends Phaser.Scene {
     super('GameScene');
   }
 
-  create({ trial = null } = {}) {
+  create({ tutorial = false } = {}) {
     // 1. Instantiate Core Systems & Entities
-    this.trial = trial;
+    this.tutorialMode = Boolean(tutorial);
     this.playerState = new PlayerState();
-    this.chaseSystem = new ChaseSystem(!trial);
+    this.chaseSystem = new ChaseSystem(!this.tutorialMode);
     this.pistol = new Pistol();
     this.upgrades = new RunUpgrades(this.pistol, this.chaseSystem);
     this.maskBreathCycle = -1;
@@ -54,6 +76,14 @@ export class GameScene extends Phaser.Scene {
     this.isGameOver = false;
     this.overlayOpen = false;
     this.underground = null;
+    this.tutorial = null;
+    this.lastDamageCause = null;
+    this.seenObjects = new Set();
+    this.lnxDiscovered = false;
+    if (!this.tutorialMode) {
+      Achievements.notify('run_start', { golden: this.pistol.golden, tutorial: false });
+      Almanac.discover('pistol', { tutorial: false });
+    }
 
     // Road animation offset
     this.roadZOffset = 0;
@@ -68,22 +98,6 @@ export class GameScene extends Phaser.Scene {
     // UFOs, side buildings, ashes and speed lines
     this.backgroundEffects = new BackgroundEffects(this);
     this.boss = new Homunculus(this);
-    if (trial) {
-      if (!trial.tool && trial.lowHealth) this.chaseSystem.health = ALIEN_CONFIG.trialHealth;
-      this.pistol.equip(trial.weapon);
-      const tier = (trial.level ?? 1) - 1;
-      if (trial.boss) {
-        this.chaseSystem.totalDistanceMeters = BOSS_CONFIG.meters;
-        this.spawnerSystem.progress = BOSS_CONFIG.meters / MONSTER_CONFIG.metersPerUnit;
-      } else if (trial.tool) {
-        const scenario = TOOL_TRIALS[trial.tool].scenarios[trial.scenario];
-        this.upgrades.equipTool(trial.tool, trial.toolLevel);
-        if (scenario.armor) this.upgrades.setArmorLevel(scenario.armor);
-        this.spawnerSystem.startToolTrial(scenario, tier);
-      } else {
-        this.spawnerSystem.startAlienTrial(trial.enemy, tier);
-      }
-    }
 
     // Fill the window: backgrounds are scaled to cover it, with margin for parallax
     bindResize(this, (w, h) => {
@@ -92,8 +106,11 @@ export class GameScene extends Phaser.Scene {
     });
 
     // 4. Start Ambient Audio
-    this.audioManager.startAmbient(!trial);
-    if (trial?.boss) this.boss.start(trial.boss);
+    this.audioManager.startAmbient(!this.tutorialMode);
+    if (this.tutorialMode) {
+      this.spawnerSystem.manualMode = true;
+      this.tutorial = new TutorialController(this);
+    }
 
     // 5. Launch HUD overlay scene in parallel
     this.scene.launch('HUDScene', {
@@ -101,13 +118,12 @@ export class GameScene extends Phaser.Scene {
       getUnderground: () => this.underground,
       boss: this.boss,
       alienCombat: this.alienCombat,
-      trialStatus: trial ? () => this.trialStatus() : null,
       pistol: this.pistol,
       upgrades: this.upgrades,
       player: this.playerState,
       activateTool: slot => this.activateTool(slot),
       showAirEmote: () => this.roadTools.airborne && !this.alienCombat.busy,
-      showPistolTip: () => this.spawnerSystem.barricades === 1 &&
+      showPistolTip: () => !this.tutorialMode && this.spawnerSystem.barricades === 1 &&
         this.spawnerSystem.getActiveObjects().some(obj => obj.fragile && obj.intact && obj.z > GAME_CONSTANTS.COLLISION_Z_THRESHOLD)
     });
 
@@ -125,13 +141,18 @@ export class GameScene extends Phaser.Scene {
     const deltaSeconds = Math.min(delta / 1000, 0.1); // Clamp spike deltas
 
     // 1. Process Unified Player Actions
-    const actions = this.inputManager.getActions();
+    if (this.tutorial) {
+      this.tutorial.update(deltaSeconds);
+      if (this.tutorial.isWorldFrozen) return;
+    }
+    let actions = this.inputManager.getActions();
+    if (this.tutorial) actions = this.tutorial.consumePendingAction(actions);
 
-    if (actions.pause) {
+    if (actions.pause && !this.tutorialMode) {
       this.openPause();
       return;
     }
-    if (!this.trial && !this.boss.used && !this.underground && !this.alienCombat.busy &&
+    if (!this.tutorialMode && !this.boss.used && !this.underground && !this.alienCombat.busy &&
         !this.chaseSystem.isCaught() && this.chaseSystem.totalDistanceMeters >= BOSS_CONFIG.meters) {
       this.boss.start();
     }
@@ -142,13 +163,13 @@ export class GameScene extends Phaser.Scene {
       this.boss.render();
       return;
     }
-    if (!this.trial && !this.boss.active && !this.underground && !this.alienCombat.busy && this.chaseSystem.elapsedTime >= this.upgrades.nextOffer &&
+    if (!this.tutorialMode && !this.boss.active && !this.underground && !this.alienCombat.busy && this.chaseSystem.elapsedTime >= this.upgrades.nextOffer &&
         this.spawnerSystem.offerSafe(this.chaseSystem.playerSpeed, this.upgrades.timeScale) &&
         this.upgrades.startOffer(this.chaseSystem.elapsedTime)) {
       this.openRunOverlay(false);
       return;
     }
-    if (actions.stats) {
+    if (actions.stats && !this.tutorialMode) {
       this.openRunOverlay(true);
       return;
     }
@@ -160,19 +181,24 @@ export class GameScene extends Phaser.Scene {
       this.chaseSystem.elapsedTime += deltaSeconds;
       const outcome = this.underground.update(deltaSeconds, actions, this.upgrades.tunnelSpeed, this.upgrades.parrying);
       if (outcome === 'surface') this.returnToStreet();
-      if (outcome === 'caught') this.triggerGameOver('underground');
+      if (outcome === 'caught') {
+        const cause = this.underground.fatalFall ? 'underground-fall' : 'underground';
+        this.triggerGameOver('underground', cause);
+      }
       return;
     }
 
     // 2. Update Player Entity & Movement
-    this.playerState.update(deltaSeconds, this.chaseSystem.playerSpeed, this.alienCombat.playerActions(actions));
+    const movement = this.boss.captive ? {} : this.alienCombat.playerActions(actions);
+    this.playerState.update(deltaSeconds, this.chaseSystem.playerSpeed, movement);
     this.roadTools.checkLanding();
     if (this.isGameOver) return;
     this.pistol.update(deltaSeconds, actions, () => this.firePistol(), cue => this.audioManager.playPistolCue(cue, this.pistol.id),
-      this.upgrades.handsBusy || this.alienCombat.stunned || (this.roadTools.airborne && !this.alienCombat.captive));
+      !this.boss.captive && (this.upgrades.handsBusy || this.alienCombat.stunned ||
+        (this.roadTools.airborne && !this.alienCombat.captive)));
 
     // 3. Update Chase & Hazard Mechanics
-    const maxTravel = this.alienCombat.captive ? 0 : this.upgrades.parrying && !this.upgrades.canPhaseScrap && !this.roadTools.aboveTraffic
+    const maxTravel = this.alienCombat.captive || this.boss.captive ? 0 : this.upgrades.parrying && !this.upgrades.canPhaseScrap && !this.roadTools.aboveTraffic
       ? this.spawnerSystem.travelBeforeScrap(Math.round(this.playerState.playerX / GAME_CONSTANTS.LANE_WIDTH))
       : Infinity;
     const toolSpeed = Math.min(CARD_CONFIG.streetSpeedCap,
@@ -212,13 +238,20 @@ export class GameScene extends Phaser.Scene {
     // 7. Reactive Audio Feedback
     this.audioManager.update(
       deltaSeconds,
-      this.alienCombat.captive ? 0 : this.chaseSystem.playerSpeed,
+      this.alienCombat.captive || this.boss.captive ? 0 : this.chaseSystem.playerSpeed,
       this.chaseSystem.monsterDistance,
       this.chaseSystem.fissureTime
     );
 
-    // 8. Game Over Trigger
-    if (this.chaseSystem.isCaught()) {
+    // 8. Progress & Game Over Trigger
+    if (!this.tutorialMode) {
+      Achievements.notify('distance', { meters: this.chaseSystem.totalDistanceMeters, tutorial: false });
+      if (!this.lnxDiscovered && this.chaseSystem.monsterDistance < 40) {
+        this.lnxDiscovered = true;
+        Almanac.discover('lnx', { tutorial: false });
+      }
+    }
+    if (!this.tutorialMode && this.chaseSystem.isCaught()) {
       if (this.upgrades.parrying && this.chaseSystem.health > 0) {
         if (this.chaseSystem.monsterDistance <= 0) this.chaseSystem.increaseLead(MONSTER_CONFIG.parryLeadFloor);
       } else {
@@ -228,24 +261,14 @@ export class GameScene extends Phaser.Scene {
   }
 
   openPause() {
-    if (this.isGameOver || this.overlayOpen || !this.scene.isActive()) return;
+    if (this.tutorialMode || this.isGameOver || this.overlayOpen || !this.scene.isActive()) return;
     this.audioManager.setAmbientPaused(true);
     this.scene.pause('HUDScene');
     this.scene.pause();
-    this.scene.launch('PauseScene', { trial: this.trial });
+    this.scene.launch('PauseScene');
   }
 
-  trialStatus() {
-    if (this.trial.tool) {
-      const key = keyLabel(settings.getBindings(TOOL_ACTIONS[0]).find(Boolean));
-      return `HERRAMIENTA [${key}]`;
-    }
-    const ongoing = this.spawnerSystem.alien || this.alienCombat.busy || this.alienCombat.burn ||
-      this.spawnerSystem.getActiveObjects().some(obj => obj.wingObstacle && !obj.collected);
-    return ongoing ? `PRUEBA · NIVEL ${this.trial.level ?? 1}` : 'PRUEBA COMPLETADA';
-  }
-
-  openRunOverlay(showStats) {
+  openRunOverlay(showStats, opts = {}) {
     this.overlayOpen = true;
     this.audioManager.setAmbientPaused(true);
     this.scene.pause('HUDScene');
@@ -253,6 +276,8 @@ export class GameScene extends Phaser.Scene {
     this.scene.launch('RunOverlay', {
       upgrades: this.upgrades,
       showStats,
+      tutorial: Boolean(opts.tutorial),
+      onChosen: opts.onChosen ?? null,
       close: () => {
         this.overlayOpen = false;
         this.scene.resume('HUDScene');
@@ -262,18 +287,27 @@ export class GameScene extends Phaser.Scene {
   }
 
   activateTool(slot) {
-    if (this.isGameOver || this.overlayOpen || this.alienCombat.stunned || !this.scene.isActive()) return;
+    if (this.isGameOver || this.overlayOpen || this.boss.captive || this.boss.cinematic ||
+        this.alienCombat.stunned || !this.scene.isActive()) return;
+    if (this.tutorial?.paused) this.tutorial.onToolClicked(slot);
     const id = this.upgrades.tools[slot]?.id;
     const escapingWing = id === 'anchor' && Boolean(this.alienCombat.carry);
     if (this.alienCombat.busy && ROAD_TOOLS.has(id) && !escapingWing) return;
     if (this.roadTools.airborne && TOOL_HAND_SECONDS[id] && !escapingWing) return;
     const tool = this.upgrades.activate(slot, this.underground);
-    if (tool) this.audioManager.playToolActivation(tool);
+    if (tool) {
+      this.audioManager.playToolActivation(tool);
+      if (!this.tutorialMode) {
+        Achievements.notify('tool_used', { id: tool, tutorial: false });
+        Almanac.discover(tool, { tutorial: false });
+      }
+    }
     if (tool === 'anchor' && escapingWing) {
       this.alienCombat.releaseWing();
       const anchor = CARD_CONFIG.tools.anchor;
       if (this.upgrades.tools[slot].level >= anchor.counterLevel) this.chaseSystem.increaseLead(anchor.returnLead);
       this.audioManager.playAlienCue('release');
+      if (!this.tutorialMode) Achievements.notify('anchor_escape', { tutorial: false });
     }
     if (tool === 'grenade') this.grenade.launch(this.upgrades.tools[slot].level);
     if (tool === 'hammer' || tool === 'jumpPad') this.roadTools.activate(tool, this.upgrades.tools[slot].level);
@@ -397,6 +431,14 @@ export class GameScene extends Phaser.Scene {
 
     let touchingFissure = false;
     for (const obj of activeObjects) {
+      if (!this.tutorialMode) {
+        if (obj.z > 1050) this.seenObjects.delete(obj);
+        else if (obj.z <= 840 && !this.seenObjects.has(obj) && !obj.homunculus) {
+          this.seenObjects.add(obj);
+          const almanacId = obj.type === ALIEN ? obj.id : OBJECT_ALMANAC[obj.type];
+          if (almanacId) Almanac.discover(almanacId, { tutorial: false });
+        }
+      }
       if (obj.type === ALIEN) {
         obj.render(this.playerState, this.alienCombat.captive === obj);
         continue;
@@ -407,8 +449,14 @@ export class GameScene extends Phaser.Scene {
       if (obj.type === SCRAP) {
         if (obj.consumeArrivalSound()) this.audioManager.playPistolCue('arrival');
         if (obj.intact && !obj.scrapRow.bypassed && obj.reaches(lane) && !this.roadTools.aboveTraffic) {
-          if (this.upgrades.canPhaseScrap) obj.scrapRow.bypassed = true;
-          else if (!this.upgrades.parrying) {
+          if (this.tutorialMode) {
+            this.tutorial.onFail();
+            return;
+          }
+          if (this.upgrades.canPhaseScrap) {
+            obj.scrapRow.bypassed = true;
+            Achievements.notify('scrap_phased', { tutorial: false });
+          } else if (!this.upgrades.parrying) {
             this.triggerGameOver('scrap');
             return;
           }
@@ -418,10 +466,11 @@ export class GameScene extends Phaser.Scene {
       if (obj.type === AMMO) {
         const edge = !obj.recovery && Math.abs(lateral - obj.laneIndex) > CARD_CONFIG.ammoPickupTolerance;
         const rounds = edge ? Math.floor(ECONOMY.ammo.box * CARD_CONFIG.edgePickupMultiplier) : ECONOMY.ammo.box;
-        if (obj.reaches(lateral, this.upgrades.pickupReach(CARD_CONFIG.ammoPickupTolerance)) && this.pistol.collect(rounds)) {
+        if (obj.reaches(lateral, this.upgrades.pickupReach(CARD_CONFIG.ammoPickupTolerance)) && (this.pistol.collect(rounds) || this.tutorialMode)) {
           obj.collected = true;
           obj.deactivate();
           this.audioManager.playPistolCue('pickup');
+          this.tutorial?.onPickup('ammo');
         }
         continue;
       }
@@ -446,8 +495,12 @@ export class GameScene extends Phaser.Scene {
       }
 
       // Check collision
+      const wasPassedOver = obj.passedOver;
       const hitResult = obj.checkCollision(this.playerState, this.roadTools.aboveTraffic,
         this.roadTools.airborne, this.upgrades.pickupTolerance);
+      if (!this.tutorialMode && !wasPassedOver && obj.passedOver && obj.type === OBJECT_TYPES.CAR) {
+        Achievements.notify('jump_over_car', { tutorial: false });
+      }
       if (hitResult.collided) {
         if (this.alienCombat.carry && hitResult.action === 'damage') {
           if (this.alienCombat.damageDuringCarry(hitResult.damage ?? ECONOMY.health.obstacle) && !this.isGameOver) {
@@ -477,7 +530,12 @@ export class GameScene extends Phaser.Scene {
   }
 
   firePistol() {
+    if (!this.tutorialMode) Achievements.notify('shot_fired', { tutorial: false });
     this.audioManager.playPistolCue('fire', this.pistol.id);
+    if (this.boss.captive) {
+      this.boss.shootGrip(this.pistol.id);
+      return;
+    }
     if (this.boss.targetable && this.boss.lane === this.boss.weakLane) {
       this.boss.hit(this.pistol.damageAt(BOSS_CONFIG.targetDepth), this.pistol.id);
       return;
@@ -501,9 +559,15 @@ export class GameScene extends Phaser.Scene {
   handleCollision(hitResult, edge = false) {
     switch (hitResult.action) {
       case 'damage': {
+        if (this.tutorialMode) {
+          this.tutorial.onFail();
+          return;
+        }
         if (!this.playerState.isInvulnerable() && !this.upgrades.parrying) {
+          this.lastDamageCause = OBJECT_ALMANAC[hitResult.type] || null;
           this.playerState.setInvulnerable(this.upgrades.impactGrace);
           this.chaseSystem.takeDamage(hitResult.damage ?? GAME_CONSTANTS.OBSTACLE_DAMAGE);
+          Achievements.notify('damage_taken', { health: this.chaseSystem.health, tutorial: false });
           this.audioManager.playHit();
           if (settings.get('screenShake')) this.cameras.main.shake(320, 0.022);
           this.flash(140, 102, 49, 44);
@@ -518,6 +582,8 @@ export class GameScene extends Phaser.Scene {
       }
       case 'heal': {
         this.chaseSystem.heal(GAME_CONSTANTS.HEAL_AMOUNT * (edge ? CARD_CONFIG.edgePickupMultiplier : 1));
+        if (this.tutorialMode) this.tutorial.onPickup('heal');
+        else Achievements.notify('drink_collected', { tutorial: false });
         this.audioManager.playHeal();
         this.flash(140, 95, 104, 78);
         break;
@@ -561,26 +627,41 @@ export class GameScene extends Phaser.Scene {
     this.audioManager.stopMusic();
     this.audioManager.startAmbient();
     this.cameras.main.fadeIn(360, 10, 8, 7);
+    if (!this.tutorialMode) Achievements.notify('underground_escaped', { tutorial: false });
   }
 
-  triggerGameOver(reason = this.boss?.active && this.boss.state !== 'return' ? 'homunculus' : undefined) {
+  triggerGameOver(reason = this.boss?.active && this.boss.state !== 'return' ? 'homunculus' : undefined, detailedCause = null) {
+    if (this.tutorialMode) return;
     this.isGameOver = true;
     this.scene.stop('HUDScene');
     this.audioManager.stopAmbient();
 
+    const finalReason = reason ?? (this.chaseSystem.tentacleCaught || this.chaseSystem.fissureTime > 0 ? 'tentacles' : 'caught');
+    let deathCause = detailedCause;
+    if (!deathCause) {
+      if (finalReason === 'homunculus') deathCause = 'homunculus-slam';
+      else if (finalReason === 'caught' && this.chaseSystem.health <= 0 && this.lastDamageCause) deathCause = this.lastDamageCause;
+      else if (finalReason === 'ember') deathCause = 'ember-hit';
+      else deathCause = finalReason;
+    }
+    Achievements.notify('death', { cause: deathCause, time: this.chaseSystem.elapsedTime, tutorial: false });
+    const almanacDeath = DEATH_ALMANAC[deathCause];
+    if (almanacDeath) Almanac.recordDeath(almanacDeath, { tutorial: false });
+
     this.scene.start('GameOverScene', {
       distance: this.chaseSystem.totalDistanceMeters,
       time: this.chaseSystem.elapsedTime,
-      reason: reason ?? (this.chaseSystem.tentacleCaught || this.chaseSystem.fissureTime > 0 ? 'tentacles' : 'caught'),
+      reason: finalReason,
       lane: Math.round(this.playerState.playerX / GAME_CONSTANTS.LANE_WIDTH),
       health: this.chaseSystem.health,
       weapon: this.pistol.id,
-      golden: this.pistol.golden,
-      trial: this.trial
+      golden: this.pistol.golden
     });
   }
 
   cleanup() {
+    this.tutorial?.destroy();
+    this.tutorial = null;
     this.underground?.destroy();
     this.underground = null;
     this.game.events.off(Phaser.Core.Events.BLUR, this.onBlur);

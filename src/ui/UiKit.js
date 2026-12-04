@@ -231,7 +231,7 @@ export class MenuNavigator {
         this.horizontal(-1); break;
       case 'ArrowRight': case 'KeyD':
         this.horizontal(1); break;
-      case 'Enter': case 'Space': case 'NumpadEnter':
+      case 'Enter': case 'KeyJ': case 'NumpadEnter':
         this.accept(); break;
       case 'Escape': case 'Backspace':
         this.back(); break;

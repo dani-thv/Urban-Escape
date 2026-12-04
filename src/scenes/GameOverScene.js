@@ -9,6 +9,7 @@ import { StreetCrash, CRASH_SCARE_MS, CRASH_RESULTS_MS, CRASH_LAMP_OUTAGES } fro
 import { AlienDeath, ALIEN_DEATHS } from '../ui/AlienDeath.js';
 import { HomunculusDeath, HOMUNCULUS_DEATHS } from '../ui/HomunculusDeath.js';
 import { BEST_DISTANCE_KEY } from './MenuScene.js';
+import { Achievements } from '../systems/Achievements.js';
 
 export class GameOverScene extends Phaser.Scene {
   constructor() {
@@ -16,7 +17,6 @@ export class GameOverScene extends Phaser.Scene {
   }
 
   create(data) {
-    this.trial = data.trial;
     this.leaving = false;
     this.capture = null;
     this.clawsLeft = null;
@@ -32,10 +32,16 @@ export class GameOverScene extends Phaser.Scene {
 
     // Personal best (stored locally)
     const previousBest = Number(localStorage.getItem(BEST_DISTANCE_KEY) || 0);
-    const isRecord = !this.trial && distanceMeters > previousBest;
+    const isRecord = distanceMeters > previousBest;
     if (isRecord) {
       try { localStorage.setItem(BEST_DISTANCE_KEY, String(distanceMeters)); } catch (e) { /* ignore */ }
     }
+    Achievements.notify('run_end', {
+      distance: distanceMeters,
+      time: timeSeconds,
+      isRecord,
+      previousBest
+    });
 
     this.audio = new AudioManager(this);
 
@@ -187,15 +193,14 @@ export class GameOverScene extends Phaser.Scene {
     const timeVal = this.add.text(0, 20, `Tiempo   ${time} s`, {
       fontFamily: FONT, fontSize: '16px', color: MENU_TONES.STR.MUTED
     }).setOrigin(0.5);
-    const recordLabel = this.trial ? 'MODO PRUEBAS' : isRecord ? 'NUEVO RÉCORD' : `Récord   ${best} m`;
+    const recordLabel = isRecord ? 'NUEVO RÉCORD' : `Récord   ${best} m`;
     const bestVal = this.add.text(0, 53, recordLabel, {
       fontFamily: FONT, fontSize: '16px',
       color: isRecord ? MENU_TONES.STR.AMBER : MENU_TONES.STR.MUTED
     }).setOrigin(0.5);
 
     this.restartBtn = createComicButton(this, 0, 124, 'REINTENTAR [R]', null, () => this.restartGame(), { width: 336, height: 46, fontSize: 16 });
-    const menuLabel = this.trial ? 'VOLVER A PRUEBAS [ESC]' : 'MENÚ PRINCIPAL [ESC]';
-    this.menuBtn = createComicButton(this, 0, 184, menuLabel, null, () => this.gotoMenu(), { width: 336, height: 46, fontSize: 16 });
+    this.menuBtn = createComicButton(this, 0, 184, 'MENÚ PRINCIPAL [ESC]', null, () => this.gotoMenu(), { width: 336, height: 46, fontSize: 16 });
     this.resultsContainer.add([card, skull, title, distLabel, distVal, timeVal, bestVal, this.restartBtn, this.menuBtn]);
   }
 
@@ -203,14 +208,13 @@ export class GameOverScene extends Phaser.Scene {
     if (this.leaving) return;
     this.leaving = true;
     this.audio.playUiMove();
-    this.scene.start('GameScene', { trial: this.trial });
+    this.scene.start('GameScene', { tutorial: false });
   }
 
   gotoMenu() {
     if (this.leaving) return;
     this.leaving = true;
     this.audio.playUiMove();
-    if (this.trial) this.scene.start('TrialScene', this.trial);
-    else this.scene.start('MenuScene');
+    this.scene.start('MenuScene');
   }
 }

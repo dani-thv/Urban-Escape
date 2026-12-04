@@ -759,12 +759,7 @@ export class AudioManager {
       tone(pitch, pitch * 0.78, 0.19, 0.16);
       tone(pitch * 1.2, pitch * 0.6, 0.22, 0.12, 0.18);
     } else if (id === 'face-roar') {
-      tone(92, 42, 1.04, 0.24);
-      tone(234, 71, 0.88, 0.18, 0.035);
-      tone(375, 103, 0.65, 0.13, 0.09);
-      tone(522, 130, 0.45, 0.10, 0.12);
-      noise(680, 1900, 0.28, 0.17);
-      noise(1940, 210, 0.83, 0.19, 0.15);
+      this.playHomunculusRoar(now);
     } else if (id === 'roar' || id === 'collapse' || id === 'fracture') {
       this.playRoadCrack(0);
       this.playRoadCrack(0.65);
@@ -782,6 +777,15 @@ export class AudioManager {
     } else if (id === 'acid') {
       noise(470, 2200, 0.6, 0.18);
       tone(144, 48, 0.35, 0.12);
+    } else if (id === 'low') {
+      noise(610, 1750, 0.43, 0.23);
+      noise(1280, 155, 0.47, 0.19, 0.25);
+    } else if (id === 'grab-warning') {
+      noise(920, 220, 0.68, 0.19);
+      tone(54, 97, 0.61, 0.14);
+    } else if (id === 'grab') {
+      noise(370, 92, 0.46, 0.23);
+      tone(117, 41, 0.33, 0.15);
     } else {
       noise(id === 'whip' ? 2400 : 680, 95, 0.4, 0.22);
       tone(id === 'slam' ? 88 : 150, 37, 0.33, 0.23);
@@ -792,6 +796,55 @@ export class AudioManager {
       gain.setTargetAtTime(this.scoreLevel * 0.59, now, 0.024);
       gain.setTargetAtTime(this.scoreLevel, now + 0.36, 0.15);
     }
+  }
+
+  playHomunculusRoar(now) {
+    const ctx = shared.ctx;
+    const end = now + 1.48;
+    const amp = ctx.createGain();
+    amp.connect(shared.sfxBus);
+    amp.gain.setValueAtTime(0.001, now);
+    amp.gain.linearRampToValueAtTime(0.22, now + 0.12);
+    amp.gain.linearRampToValueAtTime(0.32, now + 0.26);
+    amp.gain.linearRampToValueAtTime(0.19, now + 0.79);
+    amp.gain.exponentialRampToValueAtTime(0.001, end);
+
+    const tremor = ctx.createOscillator();
+    const tremorDepth = ctx.createGain();
+    tremor.frequency.setValueAtTime(23, now);
+    tremor.frequency.exponentialRampToValueAtTime(13, end);
+    tremorDepth.gain.setValueAtTime(18, now);
+    tremorDepth.gain.linearRampToValueAtTime(6, end);
+    tremor.connect(tremorDepth);
+    for (const [pitch, peak, formant, formantPeak, volume] of [
+      [79, 121, 188, 280, 0.8],
+      [120, 234, 590, 1040, 0.62],
+      [172, 289, 1240, 1960, 0.46]
+    ]) {
+      const throat = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const voice = ctx.createGain();
+      throat.type = 'sawtooth';
+      throat.frequency.setValueAtTime(pitch, now);
+      throat.frequency.exponentialRampToValueAtTime(peak, now + 0.24);
+      throat.frequency.exponentialRampToValueAtTime(pitch * 0.67, end);
+      filter.type = 'bandpass';
+      filter.Q.value = 2.35;
+      filter.frequency.setValueAtTime(formant, now);
+      filter.frequency.exponentialRampToValueAtTime(formantPeak, now + 0.31);
+      filter.frequency.exponentialRampToValueAtTime(formant * 0.7, end);
+      voice.gain.value = volume;
+      tremorDepth.connect(throat.detune);
+      throat.connect(filter).connect(voice).connect(amp);
+      throat.start(now);
+      throat.stop(end);
+    }
+    tremor.start(now);
+    tremor.stop(end);
+    tremor.onended = () => amp.disconnect();
+    this.playToolNoise(now, 460, 1900, 0.29, 0.13);
+    this.playToolNoise(now + 0.18, 3200, 860, 0.51, 0.15);
+    this.playToolNoise(now + 0.79, 940, 155, 0.58, 0.13);
   }
 
   playAlienCue(id) {
@@ -1191,5 +1244,121 @@ export class AudioManager {
     this.stopMaskedBreath();
     this.stopCaptureVoice();
     this.stopAmbient();
+  }
+}
+
+/**
+ * Short, bright ascending chiptune "turu~" jingle (4 notes) for achievement unlocks.
+ * Uses the shared WebAudio context and respects the player's SFX / Master volume.
+ */
+export function playAchievementJingle() {
+  const { ctx, sfxBus } = getSharedAudio();
+  if (!ctx || !sfxBus) return;
+  if (ctx.state === 'suspended') {
+    ctx.resume().catch(() => {});
+  }
+  const now = ctx.currentTime + 0.01;
+  // Bright 4-note ascending major arpeggio: C5 -> E5 -> G5 -> C6 ("tu-ru-ru-rú~")
+  const notes = [
+    { freq: 523.25, start: 0.00, dur: 0.09, gain: 0.22 },
+    { freq: 659.25, start: 0.08, dur: 0.09, gain: 0.24 },
+    { freq: 783.99, start: 0.16, dur: 0.10, gain: 0.26 },
+    { freq: 1046.50, start: 0.25, dur: 0.30, gain: 0.28 }
+  ];
+  for (const n of notes) {
+    const osc = ctx.createOscillator();
+    const harm = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'square';
+    harm.type = 'triangle';
+    osc.frequency.setValueAtTime(n.freq, now + n.start);
+    harm.frequency.setValueAtTime(n.freq * 2, now + n.start);
+    g.gain.setValueAtTime(0.0001, now + n.start);
+    g.gain.linearRampToValueAtTime(n.gain, now + n.start + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + n.start + n.dur);
+    const hGain = ctx.createGain();
+    hGain.gain.value = 0.22;
+    osc.connect(g);
+    harm.connect(hGain).connect(g);
+    g.connect(sfxBus);
+    osc.start(now + n.start);
+    harm.start(now + n.start);
+    osc.stop(now + n.start + n.dur + 0.02);
+    harm.stop(now + n.start + n.dur + 0.02);
+  }
+}
+
+/**
+ * Short chiptune success chime ("ding-ding!") for completing a tutorial step.
+ */
+export function playTutorialSuccess() {
+  const { ctx, sfxBus } = getSharedAudio();
+  if (!ctx || !sfxBus) return;
+  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+  const now = ctx.currentTime + 0.01;
+  const notes = [
+    { freq: 587.33, start: 0.00, dur: 0.08, gain: 0.22 }, // D5
+    { freq: 880.00, start: 0.08, dur: 0.18, gain: 0.24 }  // A5
+  ];
+  for (const n of notes) {
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(n.freq, now + n.start);
+    g.gain.setValueAtTime(0.0001, now + n.start);
+    g.gain.linearRampToValueAtTime(n.gain, now + n.start + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + n.start + n.dur);
+    osc.connect(g).connect(sfxBus);
+    osc.start(now + n.start);
+    osc.stop(now + n.start + n.dur + 0.02);
+  }
+}
+
+/**
+ * Soft low chiptune buzz when a tutorial step is retried or wrong key is pressed.
+ */
+export function playTutorialRetry() {
+  const { ctx, sfxBus } = getSharedAudio();
+  if (!ctx || !sfxBus) return;
+  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+  const now = ctx.currentTime + 0.01;
+  const osc = ctx.createOscillator();
+  const g = ctx.createGain();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(196, now);
+  osc.frequency.exponentialRampToValueAtTime(140, now + 0.14);
+  g.gain.setValueAtTime(0.0001, now);
+  g.gain.linearRampToValueAtTime(0.22, now + 0.015);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+  osc.connect(g).connect(sfxBus);
+  osc.start(now);
+  osc.stop(now + 0.18);
+}
+
+/**
+ * Triumphant chiptune fanfare when finishing the tutorial ("¡Listo. Ahora sobrevive!").
+ */
+export function playTutorialReady() {
+  const { ctx, sfxBus } = getSharedAudio();
+  if (!ctx || !sfxBus) return;
+  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+  const now = ctx.currentTime + 0.01;
+  const notes = [
+    { freq: 440.00, start: 0.00, dur: 0.09, gain: 0.22 }, // A4
+    { freq: 554.37, start: 0.09, dur: 0.09, gain: 0.23 }, // C#5
+    { freq: 659.25, start: 0.18, dur: 0.09, gain: 0.25 }, // E5
+    { freq: 880.00, start: 0.27, dur: 0.34, gain: 0.28 }  // A5
+  ];
+  for (const n of notes) {
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(n.freq, now + n.start);
+    g.gain.setValueAtTime(0.0001, now + n.start);
+    g.gain.linearRampToValueAtTime(n.gain, now + n.start + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + n.start + n.dur);
+    osc.connect(g).connect(sfxBus);
+    osc.start(now + n.start);
+    osc.stop(now + n.start + n.dur + 0.02);
   }
 }

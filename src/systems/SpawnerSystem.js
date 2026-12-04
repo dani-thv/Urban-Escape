@@ -50,7 +50,7 @@ export class SpawnerSystem {
     this.barricades = 0;
     this.random = createRunRandom('street');
     this.tunnelRandom = createRunRandom('tunnel');
-    this.isTrial = false;
+    this.manualMode = false;
     this.planner = new SegmentPlanner(this.random);
     this.encounters = new EncounterPlanner(createRunRandom('aliens'), this.planner, this.pistol);
     this.tunnelPlanner = new SegmentPlanner(this.tunnelRandom, true);
@@ -74,36 +74,6 @@ export class SpawnerSystem {
     this.safeUntil = this.progress + LEVEL.surfaceGraceSeconds * this.peakSpeed(this.progress + bound);
     this.surfaceSafeTime = this.chaseSystem.elapsedTime + COMBAT.exitSignalGrace;
     this.encounters.delayUntil(this.surfaceSafeTime);
-  }
-
-  startAlienTrial(id, tier = 0) {
-    const profile = ALIEN_CONFIG.types[id];
-    this.isTrial = true;
-    // Start in the centre lane with enough distance to see the wind-up.
-    this.spawnRow({
-      at: this.progress + Math.max(760, profile.cue + 180) - WORLD.COLLISION_Z_THRESHOLD,
-      cells: ['clear', ALIEN, 'clear'],
-      enemy: { ...alienStats(id, tier), trial: true }
-    });
-  }
-
-  startToolTrial(scenario, tier) {
-    if (scenario.enemy) {
-      this.startAlienTrial(scenario.enemy, tier);
-      return;
-    }
-    this.isTrial = true;
-    const spawn = (cell, z) => this.spawnRow({
-      at: this.progress + z - WORLD.COLLISION_Z_THRESHOLD,
-      cells: ['clear', cell, 'clear'],
-      health: ECONOMY.scrap.maxHealth
-    });
-    if (scenario.obstacle === 'pad-course') {
-      spawn('car', 690);
-      spawn('duck', 1040);
-    } else {
-      spawn(scenario.obstacle, scenario.obstacle === 'fragile' || scenario.obstacle === 'metal' ? 1280 : 920);
-    }
   }
 
   releaseAll() {
@@ -152,7 +122,7 @@ export class SpawnerSystem {
   }
 
   update(delta, playerSpeed, secondsUntilOffer) {
-    if (!this.isTrial && this.chaseSystem.elapsedTime >= LEVEL.openingSeconds && !this.pending.length && (!this.previous || this.previous.at - this.progress <= STREET_LEAD)) {
+    if (!this.manualMode && this.chaseSystem.elapsedTime >= LEVEL.openingSeconds && !this.pending.length && (!this.previous || this.previous.at - this.progress <= STREET_LEAD)) {
       this.planSegment(secondsUntilOffer);
     }
 
@@ -343,21 +313,6 @@ export class SpawnerSystem {
       const object = this.spawnObject(type, index - 1, z, type === ALIEN ? row.enemy : row.health,
         Boolean(row.recovery && type === AMMO), fragile);
       if (type === SCRAP) object.scrapRow = row;
-      if (type === ALIEN && object.id === 'wing' && row.enemy.trial) this.spawnWingObstacles(object, row.at);
-    });
-  }
-
-  spawnWingObstacles(alien, at) {
-    const { slow, hazardsAt } = alien.profile;
-    const healthFactor = MONSTER.injuredSpeedFloor +
-      (1 - MONSTER.injuredSpeedFloor) * this.chaseSystem.getHealthRatio();
-    const carryDistance = this.chaseSystem.baseSpeedAt(at * MONSTER.metersPerUnit) *
-      healthFactor * this.upgrades.streetSpeed * slow * wingCarrySeconds(alien.tier);
-    const firstSide = wingFirstSide(alien.laneIndex);
-    hazardsAt.forEach((progress, i) => {
-      const car = this.spawnObject(OBJECT_TYPES.CAR, firstSide * (i ? -1 : 1),
-        alien.z + carryDistance * progress);
-      car.wingObstacle = true;
     });
   }
 

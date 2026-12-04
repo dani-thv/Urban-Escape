@@ -5,9 +5,10 @@ import { settings } from '../config/Settings.js';
 import { OBJECT_TYPES } from '../entities/WorldObject.js';
 import { AMMO } from '../entities/StreetSupply.js';
 import { PerspectiveEngine } from './PerspectiveEngine.js';
+import { Achievements } from './Achievements.js';
+import { Almanac } from './Almanac.js';
 
 const OBSTACLES = { car: OBJECT_TYPES.CAR, duck: OBJECT_TYPES.FOOD_STAND_DUCK, jump: OBJECT_TYPES.BARRIER_JUMP };
-const CUES = { slam: 'SAL DEL CARRIL', acid: 'EVITA EL ÁCIDO', low: 'SALTA', whip: 'AGÁCHATE' };
 const BODY = [
   '.........sss..........', '......sssbssss........', '.....sbbssssbbss......',
   '....sbebbsbbebbs......', '....sbbbbbbbbbbb......', '.....sbtottotbs.......',
@@ -33,6 +34,7 @@ export class Homunculus {
 
   get active() { return this.state !== 'idle'; }
   get cinematic() { return this.state === 'intro' || this.state === 'collapse'; }
+  get captive() { return this.state === 'grapple'; }
   get targetable() { return this.state === 'exposed'; }
   get targetDepth() { return BOSS.targetDepth; }
   get phase() { return BOSS.phases[this.tier]; }
@@ -41,14 +43,15 @@ export class Homunculus {
   start(entry = 'intro') {
     const { chaseSystem: chase, spawnerSystem, alienCombat, roadTools, grenade, pistol, audioManager } = this.scene;
     this.used = true;
+    if (!this.scene.tutorialMode) Almanac.discover('homunculus', { tutorial: false });
     this.wasPursued = chase.pursuit;
-    this.wasTrial = spawnerSystem.isTrial;
+    this.wasManual = spawnerSystem.manualMode;
     chase.pursuit = false;
     chase.monsterDistance = MONSTER_CONFIG.maxLead;
     chase.shortcutTimer = 0;
     chase.updateFissure(false, 0);
     spawnerSystem.resetRoad();
-    spawnerSystem.isTrial = true;
+    spawnerSystem.manualMode = true;
     alienCombat.reset();
     roadTools.clear();
     grenade.clear();
@@ -60,6 +63,7 @@ export class Homunculus {
     this.cycle = 0;
     this.cues = 0;
     this.hitFlash = 0;
+    this.captureUsed = false;
     this.box = null;
     this.scene.inputManager.flush();
     if (entry === 'intro') this.enter('intro', BOSS.intro);
@@ -80,6 +84,12 @@ export class Homunculus {
   }
 
   nextPattern() {
+    if (this.tier === 2 && !this.captureUsed) {
+      this.captureUsed = true;
+      this.scene.audioManager.playBossCue('grab-warning');
+      this.enter('grab-warning', BOSS.capture.warning);
+      return;
+    }
     const count = this.phase.patterns.length;
     this.pattern = this.phase.patterns[this.cycle % count];
     this.mirror = Math.floor(this.cycle / count) % 2 === 0 ? 1 : -1;
@@ -87,7 +97,61 @@ export class Homunculus {
     this.index = 0;
     this.clean = true;
     this.sequenceDamage = this.scene.chaseSystem.lastDamage;
-    this.startAttack();
+    if (this.tier >= 1) this.startParkour();
+    else this.startAttack();
+  }
+
+  startParkour() {
+    const { chaseSystem, spawnerSystem } = this.scene;
+    const speed = Math.max(chaseSystem.playerSpeed, chaseSystem.baseSpeedAt(chaseSystem.totalDistanceMeters) * 1.16);
+    const lanes = [-1, 0, 1];
+    const count = this.tier === 2 ? 4 : 3;
+    let lane = this.lane;
+    let posture = Math.random() < 0.5 ? 'duck' : 'jump';
+    for (let row = 0; row < count; row++) {
+      if (row > 0) {
+        const adjacent = lanes.filter(candidate => Math.abs(candidate - lane) === 1);
+        lane = adjacent[Math.floor(Math.random() * adjacent.length)];
+        posture = posture === 'duck' ? 'jump' : 'duck';
+      }
+      this.approachDepth = WORLD.COLLISION_Z_THRESHOLD + speed * (BOSS.parkourLead + row * BOSS.parkourGap);
+      for (const candidate of lanes) {
+        const type = candidate === lane ? posture : 'car';
+        spawnerSystem.spawnObject(OBSTACLES[type], candidate, this.approachDepth).homunculus = type;
+      }
+    }
+    this.enter('parkour', Infinity);
+  }
+
+  grabPlayer() {
+    const { pistol, roadTools, grenade, audioManager } = this.scene;
+    roadTools.clear();
+    grenade.clear();
+    this.gripLeft = BOSS.capture.rounds;
+    this.squeezeAt = BOSS.capture.firstSqueeze;
+    const needed = this.gripLeft - pistol.rounds - pistol.reserve;
+    if (needed > 0) pistol.collect(needed);
+    this.enter('grapple', Infinity);
+    audioManager.playBossCue('grab');
+    this.squeeze(BOSS.capture.initialDamage);
+  }
+
+  squeeze(amount) {
+    const { chaseSystem, audioManager } = this.scene;
+    chaseSystem.takeDamage(amount, 0);
+    audioManager.playHit();
+    this.scene.flash(170, 112, 32, 24);
+    if (chaseSystem.health <= 0) this.scene.triggerGameOver('homunculus-slam');
+  }
+
+  shootGrip(weapon) {
+    if (!this.captive) return;
+    this.gripLeft--;
+    this.hitFlash = 0.18;
+    this.scene.audioManager.playAlienImpact('cocoon', weapon, this.gripLeft === 0);
+    if (this.gripLeft > 0) return;
+    this.scene.audioManager.playAlienCue('release');
+    this.enter('ready', 0.85);
   }
 
   startAttack() {
@@ -162,6 +226,7 @@ export class Homunculus {
     this.scene.spawnerSystem.getActiveObjects().filter(object => object.type !== AMMO)
       .forEach(object => { object.collected = true; object.sprite?.setVisible(false); });
     if (this.tier === BOSS.phases.length - 1) {
+      if (!this.scene.tutorialMode) Achievements.notify('boss_defeated', { tutorial: false });
       this.scene.audioManager.stopMusic();
       this.scene.audioManager.playBossCue('collapse');
       this.scene.pistol.hide();
@@ -179,7 +244,7 @@ export class Homunculus {
     spawnerSystem.surfaceSafeTime = chase.elapsedTime + BOSS.returnGrace;
     spawnerSystem.safeUntil = spawnerSystem.progress + BOSS.returnGrace * spawnerSystem.peakSpeed(spawnerSystem.progress);
     spawnerSystem.encounters.delayUntil(spawnerSystem.surfaceSafeTime);
-    spawnerSystem.isTrial = this.wasTrial;
+    spawnerSystem.manualMode = this.wasManual;
     upgrades.nextOffer = Math.max(upgrades.nextOffer, spawnerSystem.surfaceSafeTime);
     this.enter('return', BOSS.returnGrace);
     audioManager.stopMusic();
@@ -191,9 +256,18 @@ export class Homunculus {
     if (!this.active) return;
     this.age += dt;
     this.hitFlash = Math.max(0, this.hitFlash - dt);
-    if (this.state === 'approach') {
+    if (this.state === 'approach' || this.state === 'parkour') {
       this.approachDepth -= travel;
-      if (this.approachDepth <= WORLD.DESPAWN_Z) this.enter('settle', BOSS.obstacleRecovery);
+      if (this.approachDepth <= WORLD.DESPAWN_Z) {
+        this.enter(this.state === 'parkour' ? 'parkour-exit' : 'settle', BOSS.obstacleRecovery);
+      }
+      return;
+    }
+    if (this.captive) {
+      if (this.age >= this.squeezeAt) {
+        this.squeezeAt += BOSS.capture.interval;
+        this.squeeze(BOSS.capture.squeezeDamage);
+      }
       return;
     }
     if (this.state === 'warning' && this.attack === 'acid' && !this.spitPlayed &&
@@ -228,6 +302,8 @@ export class Homunculus {
       case 'intro': this.beginFight(); break;
       case 'ready':
       case 'exposed': this.nextPattern(); break;
+      case 'grab-warning': this.grabPlayer(); break;
+      case 'parkour-exit': this.startAttack(); break;
       case 'settle': this.startWarning(); break;
       case 'warning': this.resolveAttack(); break;
       case 'impact':
@@ -249,7 +325,6 @@ export class Homunculus {
         chase.lastMistake = -Infinity;
         if (chase.pursuit) this.scene.audioManager.startAmbient(true);
         this.enter('idle', 0);
-        if (this.scene.trial?.boss) this.scene.scene.start('TrialScene', this.scene.trial);
         break;
       }
     }
@@ -326,6 +401,101 @@ export class Homunculus {
     }
   }
 
+  renderParkour() {
+    const g = this.ink;
+    const objects = this.scene.spawnerSystem.getActiveObjects();
+    for (let i = objects.length - 1; i >= 0; i--) {
+      const object = objects[i];
+      const shape = object.homunculus;
+      if (!shape || object.collected || object.despawned || object.z < WORLD.Z_MIN || object.z > 1300) continue;
+      const p = this.ground(object.laneIndex, object.z);
+      const px = Math.max(2, Math.round(p.scale * 12));
+      const alpha = 1 - ease(object.z, 930, 1300);
+      const block = (col, row, wide, high, color) => g.fillStyle(color, alpha)
+        .fillRect(Math.round(p.x + col * px), Math.round(p.y - row * px), wide * px, high * px);
+      for (let col = -9; col <= 9; col++) {
+        const edge = Math.abs(col);
+        const height = shape === 'car' ? 18 - Math.floor(edge * 0.53) + (col % 3 === 0 ? 1 : 0) :
+          shape === 'duck' ? 12 + Math.floor(edge * 0.32) : 3 + (col % 4 === 0 ? 2 : 1);
+        const opening = shape === 'duck' && edge < 8;
+        block(col, height, 1, opening ? 3 + edge % 2 : height, edge % 3 ? 0x5f322b : 0x6c392f);
+        block(col, height, 1, 1, edge % 2 ? 0x9d5948 : 0xb07257);
+        if (!opening && col % 3 === 0) block(col, Math.max(2, height - 3), 1, 2, 0x291918);
+      }
+      if (shape === 'car') {
+        block(-5, 9, 4, 1, 0x381b18);
+        block(2, 10, 4, 1, 0x381b18);
+        block(-4, 9, 1, 1, 0xe49a71);
+        block(3, 10, 1, 1, 0xe49a71);
+      } else {
+        const y = shape === 'duck' ? 8 : 6;
+        const tip = y + (shape === 'jump' ? 2 : -2);
+        block(-2, y, 1, 1, 0xf4b184);
+        block(1, y, 1, 1, 0xf4b184);
+        block(-1, (y + tip) / 2, 2, 1, 0xf4b184);
+        block(-0.5, tip, 1, 1, 0xf4b184);
+      }
+    }
+  }
+
+  renderGroundSweep() {
+    const g = this.ink;
+    const sweep = ease(this.age, 0, 0.32);
+    const retreat = ease(this.age, 0.34, 0.92);
+    const draw = (x, y, w, h, color) => g.fillStyle(color).fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+    for (let i = 0; i <= 28; i++) {
+      const u = i / 28;
+      const lane = this.mirror * (1.47 - u * (2.7 + sweep * 0.34));
+      const z = 168 + retreat * 960 + (1 - sweep) * 44 + Math.sin(u * Math.PI) * 62;
+      const p = this.ground(lane, z);
+      const px = Math.max(3, Math.round(p.scale * (15 - u * 6)));
+      draw(p.x - px, p.y - px * 1.25, px * 2.5, px * 1.18, i % 3 ? 0x58302a : 0x684037);
+      draw(p.x - px, p.y - px * 1.25, px * 2.5, 3, 0x9b6050);
+      if (i > 22) {
+        draw(p.x - this.mirror * px, p.y - px * 0.37, px * 1.9, 4 + i % 3, 0xab7560);
+      }
+      if (i % 4 === 0 && retreat < 0.54) {
+        const trail = (this.age * 3.4 + i * 0.18) % 1;
+        draw(p.x + this.mirror * trail * px * 3, p.y - trail * px, 3 + i % 5, 3, 0xc18862);
+      }
+    }
+  }
+
+  renderReticle(x, y, spriteSize) {
+    const g = this.ink;
+    const unit = Math.max(2, Math.round(spriteSize / 4));
+    const ring = ['...#####...', '..##...##..', '.##.....##.', '##.......##', '#.........#',
+      '#....#....#', '#.........#', '##.......##', '.##.....##.', '..##...##..', '...#####...'];
+    const lit = this.hitFlash > 0 ? 0xffe1b2 : this.captive ? 0xffa177 : 0xf1a46b;
+    for (let row = 0; row < ring.length; row++) {
+      for (let col = 0; col < ring[row].length; col++) {
+        if (ring[row][col] !== '#') continue;
+        const left = Math.round(x + (col - 5.5) * unit);
+        const top = Math.round(y + (row - 5.5) * unit);
+        g.fillStyle(0x300f12).fillRect(left - 1, top - 1, unit + 2, unit + 2);
+        g.fillStyle(lit).fillRect(left, top, unit, unit);
+      }
+    }
+  }
+
+  renderGrapple() {
+    const closing = this.captive ? ease(this.age, 0, 0.26) : ease(this.age, 0.36, this.duration) * 0.45;
+    const px = Math.round(VIEW.height * 0.043);
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 19; i++) {
+        const u = i / 18;
+        const x = VIEW.cx + side * VIEW.width * (0.56 - u * 0.36 * closing);
+        const y = VIEW.height * (0.33 + u * u * 0.32) + Math.sin(this.age * 9 + u * 2) * px * 0.17;
+        const size = px * (2.65 - u * 0.8);
+        this.ink.fillStyle(i % 4 === 0 ? 0x855240 : 0x4c2823)
+          .fillRect(Math.round(x - size / 2), Math.round(y), Math.round(size), Math.round(size * 1.55));
+        if (i >= 16) this.ink.fillStyle(0xb77a5e)
+          .fillRect(Math.round(x - size / 3), Math.round(y + size * 1.28), Math.round(size / 4), Math.round(size / 3));
+      }
+    }
+    if (this.captive) this.renderReticle(VIEW.cx, VIEW.height * 0.48, px * 0.53);
+  }
+
   render() {
     if (!this.active || this.state === 'return') return;
     const g = this.ink.clear();
@@ -385,18 +555,22 @@ export class Homunculus {
         const spitting = this.state === 'warning' && this.attack === 'acid' && this.spitPlayed;
         const openJaw = (close > 0.25 || spitting) && row >= 5 && row <= 13 &&
           Math.abs(col - 10) <= Math.sin(Math.PI * (row - 4) / 10) * (1 + Math.max(close, spitting ? 0.4 : 0) * 5.5);
-        const shade = openJaw ? (row === 6 && col % 2 === 0 ? COLORS.t : spitting ? 0x475324 : 0x100609) :
+        const shade = openJaw ? ((row === 6 || (close > 0.5 && row === 12)) && col % 2 === 0 ?
+          COLORS.t : spitting ? 0x475324 : row > 10 && col > 8 ? 0x41191b : 0x100609) :
           seam ? (row % 3 === 0 ? 0x943d30 : COLORS.o) :
           this.hitFlash > 0 && settings.get('flashes') && color !== COLORS.o ? 0xa43b32 : color;
         const split = this.state === 'transform' ? Math.sign(col - 10) * Math.round(Math.sin(t * Math.PI / this.duration) * px) : 0;
-        g.fillStyle(shade).fillRect(x + col * px + split, y + row * px, px, px);
+        const strain = close * Math.sin(t * 35 + row * 0.65) * px * 0.13;
+        const jaw = close * Math.max(0, row - 10) * px * 0.13;
+        g.fillStyle(shade).fillRect(Math.round(x + col * px + split + strain), Math.round(y + row * px + jaw), px, px);
       }
     }
     for (const side of [-1, 1]) {
       const gripStart = side < 0 ? INTRO.hand : INTRO.grip + 0.35;
       const grip = intro ? ease(t, gripStart, gripStart + 0.85) : 1;
       if (!grip) continue;
-      const attackArm = this.state === 'impact' && this.attack !== 'acid' && side === this.mirror;
+      if (this.state === 'impact' && this.attack === 'low' && side === this.mirror) continue;
+      const attackArm = this.state === 'impact' && (this.attack === 'slam' || this.attack === 'whip') && side === this.mirror;
       const strikeLane = this.attack === 'whip' ? (Math.min(1, t / 0.48) * 2.8 - 1.4) * this.mirror :
         this.attack === 'low' ? -side * 1.65 : this.lanes?.[0];
       const reach = attackArm ? 210 + Math.max(0, t - 0.48) * 980 : 940 - close * 390;
@@ -421,30 +595,22 @@ export class Homunculus {
       }
     }
     this.renderAcid(point.x, y + px * 8);
-    if (this.state === 'impact' && this.attack === 'low') {
-      const retreat = ease(t, 0.32, 0.92);
-      for (let i = -12; i <= 12; i++) {
-        const p = this.ground(i * 0.145, 164 + retreat * 900 + Math.abs(i) * 4);
-        const side = Math.max(6, Math.round(p.scale * 28));
-        g.fillStyle(i % 3 ? 0x523029 : 0x78473a)
-          .fillRect(p.x - side / 2, p.y - side * (0.95 + retreat * 0.6), side * 1.24, side * 0.8);
-      }
-    }
+    if (this.state === 'impact' && this.attack === 'low') this.renderGroundSweep();
+    this.renderParkour();
     if (this.targetable) {
       const weak = this.ground(this.weakLane * 0.66, BOSS.bodyDepth);
       const weakY = y + px * (this.tier === 0 ? 8 : this.tier === 1 ? 11 : 5);
-      g.fillStyle(0x290c0e).fillRect(weak.x - px * 2, weakY - px, px * 4, px * 2);
-      g.fillStyle(this.hitFlash > 0 ? 0xffd2a0 : 0xd85b48).fillRect(weak.x - px, weakY - px / 2, px * 2, px);
+      this.renderReticle(weak.x, weakY, px);
       for (let i = 0; this.hitFlash > 0 && i < 9; i++) {
         const spread = (0.2 - this.hitFlash) * px * 32;
         g.fillStyle(i % 3 ? 0x9e3a35 : 0xe58b57).fillRect(weak.x + Math.cos(i * 2.4) * spread, weakY + Math.sin(i * 2.4) * spread, 4, 4);
       }
     }
+    if (this.captive || this.state === 'grab-warning') this.renderGrapple();
   }
 
   get label() {
     if (this.cinematic || this.state === 'return') return '';
-    const cue = this.state === 'warning' ? CUES[this.attack] : this.targetable ? 'DISPARA' : '';
-    return `HOMÚNCULO · ${this.tier + 1}/3${cue ? ` · ${cue}` : ''}`;
+    return `HOMÚNCULO · ${this.tier + 1}/3`;
   }
 }

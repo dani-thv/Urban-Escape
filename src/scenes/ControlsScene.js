@@ -192,7 +192,7 @@ export class ControlsScene extends Phaser.Scene {
 
   showStatus(text, color = MENU_TONES.STR.AMBER) {
     this.status.setColor(color);
-    this.status.setText(text || 'Selecciona una casilla y pulsa ENTER (o haz clic) para asignar una tecla');
+    this.status.setText(text || 'Navega con WASD y pulsa J (o haz clic) para asignar una tecla');
   }
 
   startCapture(row, slot) {
