@@ -46,6 +46,11 @@
 | <img src="docs/screenshots/almanaque.png" alt="Almanaque" width="420" /> | <img src="docs/screenshots/logros.png" alt="Logros" width="420" /> |
 | *Registro de criaturas y obstáculos* | *45 logros desbloqueables* |
 
+| Cartas de mejora | |
+| :---: | :---: |
+| <img src="docs/screenshots/menu-cartas.png" alt="Menú de cartas" width="420" /> | |
+| *Elige herramientas y mejoras en carrera* | |
+
 </div>
 
 ---
