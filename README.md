@@ -36,20 +36,20 @@
 
 <div align="center">
 
-| Menú Principal | Carrera en la calle |
+| Menú Principal | Carrera y obstáculos |
 | :---: | :---: |
-| <img src="docs/screenshots/menu-principal.png" alt="Menú Principal" width="420" /> | <img src="docs/screenshots/carrera-calle.png" alt="Carrera en la calle" width="420" /> |
-| *Pantalla de inicio y acceso a modos* | *Persecución en 3 carriles con HUD* |
+| <img src="docs/screenshots/menu-principal.png" alt="Menú Principal" width="420" /> | <img src="docs/screenshots/obstaculos.png" alt="Carrera y obstáculos" width="420" /> |
+| *Pantalla de inicio y acceso a modos* | *Persecución en 3 carriles con obstáculos y HUD* |
 
-| Almanaque | Logros |
+| Logros | Cartas de mejora |
 | :---: | :---: |
-| <img src="docs/screenshots/almanaque.png" alt="Almanaque" width="420" /> | <img src="docs/screenshots/logros.png" alt="Logros" width="420" /> |
-| *Registro de criaturas y obstáculos* | *45 logros desbloqueables* |
+| <img src="docs/screenshots/logros.png" alt="Logros" width="420" /> | <img src="docs/screenshots/menu-cartas.png" alt="Menú de cartas" width="420" /> |
+| *45 logros desbloqueables* | *Elige herramientas y mejoras en carrera* |
 
-| Cartas de mejora | Enemigos del camino |
+| Enemigos del camino | |
 | :---: | :---: |
-| <img src="docs/screenshots/menu-cartas.png" alt="Menú de cartas" width="420" /> | <img src="docs/screenshots/enemigos.png" alt="Enemigos del camino" width="420" /> |
-| *Elige herramientas y mejoras en carrera* | *Encuentro con criaturas hostiles* |
+| <img src="docs/screenshots/enemigos.png" alt="Enemigos del camino" width="420" /> | |
+| *Encuentro con criaturas hostiles* | |
 
 </div>
 
