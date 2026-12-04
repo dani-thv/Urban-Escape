@@ -6,6 +6,7 @@ import { drawUpgradeIcon } from '../ui/UpgradeArt.js';
 
 const CARD_WIDTH = 250;
 const CARD_HEIGHT = 216;
+const FIRE_CONFIRM_DELAY_SECONDS = 1;
 
 export class RunOverlay extends Phaser.Scene {
   constructor() { super('RunOverlay'); }
@@ -215,7 +216,10 @@ export class RunOverlay extends Phaser.Scene {
         case 'ArrowDown': if (this.portrait) this.select((this.selection + 1) % 3); break;
         case 'ArrowLeft': case 'KeyA': this.select((this.selection + 2) % 3); break;
         case 'ArrowRight': case 'KeyD': this.select((this.selection + 1) % 3); break;
-        case 'Enter': case 'NumpadEnter': case 'KeyJ': this.choose(this.selection); break;
+        case 'Enter': case 'NumpadEnter': this.choose(this.selection); break;
+        case 'KeyJ':
+          if (this.remaining <= OFFER_SECONDS - FIRE_CONFIRM_DELAY_SECONDS) this.choose(this.selection);
+          break;
         case 'Space': break;
         case 'KeyR': this.reroll(); break;
         case 'Tab': break;

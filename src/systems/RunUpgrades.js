@@ -43,7 +43,7 @@ const SUPPLIES = {
 export const OFFER_SECONDS = 10;
 export const OFFER_REROLLS = 3;
 const OFFER_INTERVAL_SECONDS = 15;
-export const MASK_EQUIP_SECONDS = 0.66;
+export const TOOL_HAND_SECONDS = { mask: 0.66, injection: 0.63, nail: 0.83 };
 export const MASK_BREATH_SECONDS = 2.25;
 export const NAIL_RECOVERY_SECONDS = 0.86;
 
@@ -62,6 +62,10 @@ export class RunUpgrades {
   get timeScale() { return this.activeTool('sande') ? 0.4 : 1; }
   get parrying() { return Boolean(this.activeTool('injection')); }
   get protectedFromFissures() { return Boolean(this.activeTool('nail')); }
+  get handsBusy() {
+    return this.nailRecovery > 0 || this.tools.some(tool => tool?.active > 0 &&
+      tool.activation - tool.active < (TOOL_HAND_SECONDS[tool.id] ?? 0));
+  }
   get tunnelHitLimit() { return (this.activeTool('mask')?.level ?? 0) >= 4 ? 3 : 2; }
   get tunnelSpeed() {
     const mask = this.activeTool('mask');

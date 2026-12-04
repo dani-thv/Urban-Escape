@@ -19,12 +19,14 @@ export class Pistol {
   }
 
   hide() {
-    this.pose = 'hidden';
-    this.remaining = 0;
-    this.duration = 0;
+    this.stow();
+    this.slowTime = 0;
+  }
+
+  stow() {
+    this.setPose('hidden');
     this.idle = 0;
     this.pending = null;
-    this.slowTime = 0;
   }
 
   get speedMultiplier() {
@@ -47,8 +49,12 @@ export class Pistol {
     this.remaining = this.duration = duration;
   }
 
-  update(delta, actions, onFire, onSound) {
+  update(delta, actions, onFire, onSound, handsBusy) {
     this.slowTime = Math.max(0, this.slowTime - delta);
+    if (handsBusy) {
+      this.stow();
+      return;
+    }
     if (actions.fire) this.pending = 'fire';
     else if (actions.reload && this.rounds < PISTOL_CAPACITY && this.reserve > 0 &&
       this.pose !== 'reload') this.pending = 'reload';

@@ -1,6 +1,7 @@
-import { MASK_BREATH_SECONDS, MASK_EQUIP_SECONDS } from '../systems/RunUpgrades.js';
+import { MASK_BREATH_SECONDS, TOOL_HAND_SECONDS } from '../systems/RunUpgrades.js';
 
 const clamp = value => Math.max(0, Math.min(1, value));
+const MASK_EQUIP_SECONDS = TOOL_HAND_SECONDS.mask;
 
 export class MaskView {
   constructor(scene) {

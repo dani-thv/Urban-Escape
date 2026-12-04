@@ -5,7 +5,7 @@ import { PerspectiveEngine } from '../systems/PerspectiveEngine.js';
 import { ChaseSystem } from '../systems/ChaseSystem.js';
 import { SpawnerSystem } from '../systems/SpawnerSystem.js';
 import { Pistol } from '../systems/Pistol.js';
-import { MASK_BREATH_SECONDS, MASK_EQUIP_SECONDS, RunUpgrades } from '../systems/RunUpgrades.js';
+import { MASK_BREATH_SECONDS, TOOL_HAND_SECONDS, RunUpgrades } from '../systems/RunUpgrades.js';
 import { AMMO, SCRAP } from '../entities/StreetSupply.js';
 import { AudioManager } from '../systems/AudioManager.js';
 import { FISSURE } from '../entities/RoadFissure.js';
@@ -118,7 +118,8 @@ export class GameScene extends Phaser.Scene {
 
     // 2. Update Player Entity & Movement
     this.playerState.update(deltaSeconds, this.chaseSystem.playerSpeed, actions);
-    this.pistol.update(deltaSeconds, actions, () => this.firePistol(), cue => this.audioManager.playPistolCue(cue));
+    this.pistol.update(deltaSeconds, actions, () => this.firePistol(), cue => this.audioManager.playPistolCue(cue),
+      this.upgrades.handsBusy);
 
     // 3. Update Chase & Hazard Mechanics
     const worldDelta = deltaSeconds * this.upgrades.timeScale;
@@ -195,7 +196,7 @@ export class GameScene extends Phaser.Scene {
       this.maskBreathCycle = -1;
       return;
     }
-    const age = mask.activation - mask.active - MASK_EQUIP_SECONDS;
+    const age = mask.activation - mask.active - TOOL_HAND_SECONDS.mask;
     if (age < 0) return;
     const cycle = Math.floor(age / MASK_BREATH_SECONDS);
     if (cycle === this.maskBreathCycle) return;

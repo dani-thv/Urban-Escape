@@ -35,8 +35,8 @@ const DEFAULT_BINDINGS = {
   pause: ['ESC', 'P', null],
   tool1: ['E', null, null],
   tool2: ['Q', null, null],
-  tool3: ['X', null, null],
-  tool4: ['C', null, null],
+  tool3: ['C', null, null],
+  tool4: ['X', null, null],
   tool5: ['F', null, null],
   camera: ['C', null, null]
 };
@@ -50,7 +50,7 @@ export const QUALITY_PRESETS = {
 
 export const QUALITY_LABELS = { high: 'ALTA', medium: 'MEDIA', low: 'BAJA' };
 
-const SETTINGS_VERSION = 2;
+const SETTINGS_VERSION = 3;
 
 const DEFAULTS = {
   version: SETTINGS_VERSION,
@@ -84,6 +84,13 @@ class SettingsStore {
         // v1 saved 30 Hz as the default camera rate; the lighter 20 Hz is the new default
         if (!saved.version || saved.version < 2) {
           delete saved.handRateHz;
+        }
+        // Swap the previous default keys while keeping custom bindings.
+        const bindings = saved.keyBindings;
+        if ((!saved.version || saved.version < 3) &&
+          bindings?.tool3?.[0] === 'X' && bindings.tool4?.[0] === 'C') {
+          bindings.tool3[0] = 'C';
+          bindings.tool4[0] = 'X';
         }
         Object.assign(this.data, saved);
         this.data.version = SETTINGS_VERSION;

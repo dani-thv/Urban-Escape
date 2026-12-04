@@ -1,4 +1,4 @@
-import { NAIL_RECOVERY_SECONDS } from '../systems/RunUpgrades.js';
+import { NAIL_RECOVERY_SECONDS, TOOL_HAND_SECONDS } from '../systems/RunUpgrades.js';
 import { settings } from '../config/Settings.js';
 import { drawUpgradeIcon } from './UpgradeArt.js';
 
@@ -27,8 +27,8 @@ export class ConsumableView {
         + Math.max(0, 1 - Math.abs(age - 0.52) / 0.15) * 0.52;
       this.tint.fillStyle(0x871f26, pulse * 0.22).fillRect(0, 0, w, h);
     }
-    if (age >= 0.63) return;
-    const lift = ease(age / 0.18) * ease((0.63 - age) / 0.18);
+    if (age >= TOOL_HAND_SECONDS.injection) return;
+    const lift = ease(age / 0.18) * ease((TOOL_HAND_SECONDS.injection - age) / 0.18);
     const press = ease((age - 0.15) / 0.15);
     const g = this.hands;
     const x = Math.round(w * 0.53 - press * 4 * u);
@@ -49,8 +49,8 @@ export class ConsumableView {
   }
 
   drawBites(w, h, u, age) {
-    if (age >= 0.83) return;
-    const lift = ease(age / 0.23) * ease((0.83 - age) / 0.19);
+    if (age >= TOOL_HAND_SECONDS.nail) return;
+    const lift = ease(age / 0.23) * ease((TOOL_HAND_SECONDS.nail - age) / 0.19);
     const bite = Math.abs(Math.sin(age * 19));
     const x = w * 0.55;
     const y = h + 7 * u - (25 + bite * 3) * u * lift;
