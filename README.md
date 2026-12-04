@@ -117,5 +117,5 @@ También puedes generar la versión de producción con `npm run build` y previsu
 
 ## Créditos y licencia
 
-Desarrollado con **Phaser 3** y **Vite**.  
+Desarrollado por **Didier Andre Vesga Fuentes**, **Carla Daniela Martinez Panqueva** y **Emanuel Jared Velandia Narvaez** con **Phaser 3** y **Vite**.  
 Proyecto privado / uso educativo y personal (`package.json`: `"private": true`).
