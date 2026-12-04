@@ -8,6 +8,7 @@ import { UndergroundCapture, DRAG_SCARE_MS, DRAG_RESULTS_MS } from '../ui/Underg
 import { StreetCrash, CRASH_SCARE_MS, CRASH_RESULTS_MS, CRASH_LAMP_OUTAGES } from '../ui/StreetCrash.js';
 import { AlienDeath, ALIEN_DEATHS } from '../ui/AlienDeath.js';
 import { HomunculusDeath, HOMUNCULUS_DEATHS } from '../ui/HomunculusDeath.js';
+import { formatMeters, saveEndlessStats } from '../config/EndlessConfig.js';
 import { BEST_DISTANCE_KEY } from './MenuScene.js';
 import { Achievements } from '../systems/Achievements.js';
 
@@ -29,6 +30,11 @@ export class GameOverScene extends Phaser.Scene {
       (scrap ? CRASH_RESULTS_MS : dragged ? DRAG_RESULTS_MS : tentacles ? CAPTURE_RESULTS_MS : 450);
     const distanceMeters = Math.floor(data.distance || 0);
     const timeSeconds = Math.floor(data.time || 0);
+    const cycleReached = Math.max(1, Math.floor(data.cycle || 1));
+    const bossesDefeated = Math.max(0, Math.floor(data.bossesDefeated || 0));
+    saveEndlessStats(cycleReached, bossesDefeated);
+    this.cycleReached = cycleReached;
+    this.bossesDefeated = bossesDefeated;
 
     // Personal best (stored locally)
     const previousBest = Number(localStorage.getItem(BEST_DISTANCE_KEY) || 0);
@@ -187,13 +193,13 @@ export class GameOverScene extends Phaser.Scene {
     const distLabel = this.add.text(0, -75, 'DISTANCIA RECORRIDA', {
       fontFamily: FONT, fontSize: '14px', color: MENU_TONES.STR.MUTED
     }).setOrigin(0.5);
-    const distVal = this.add.text(0, -35, `${distance} m`, {
+    const distVal = this.add.text(0, -35, formatMeters(distance), {
       fontFamily: FONT, fontSize: '42px', fontStyle: 'bold', color: MENU_TONES.STR.AMBER
     }).setOrigin(0.5);
-    const timeVal = this.add.text(0, 20, `Tiempo   ${time} s`, {
-      fontFamily: FONT, fontSize: '16px', color: MENU_TONES.STR.MUTED
+    const timeVal = this.add.text(0, 14, `Tiempo   ${time} s  ·  Ciclo ${this.cycleReached ?? 1}  ·  Jefes ${this.bossesDefeated ?? 0}`, {
+      fontFamily: FONT, fontSize: '15px', color: MENU_TONES.STR.MUTED
     }).setOrigin(0.5);
-    const recordLabel = isRecord ? 'NUEVO RÉCORD' : `Récord   ${best} m`;
+    const recordLabel = isRecord ? 'NUEVO RÉCORD' : `Récord   ${formatMeters(best)}`;
     const bestVal = this.add.text(0, 53, recordLabel, {
       fontFamily: FONT, fontSize: '16px',
       color: isRecord ? MENU_TONES.STR.AMBER : MENU_TONES.STR.MUTED

@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { ASSET_KEYS, VIEW } from '../config/GameConfig.js';
+import { ENDLESS_CONFIG, formatMeters } from '../config/EndlessConfig.js';
 import { settings, keyLabel } from '../config/Settings.js';
 import { FONT, bindResize } from '../ui/UiKit.js';
 import { PistolView } from '../ui/PistolView.js';
@@ -264,7 +265,7 @@ export class HUDScene extends Phaser.Scene {
       this.wasBossBar = Boolean(boss);
       this.monsterText.setFontSize(boss ? 11 : 12);
     }
-    const remaining = boss ? boss.hp / boss.phase.hp :
+    const remaining = boss ? boss.hp / boss.maxHp :
       underground ? 1 - underground.hits / underground.hitLimit : 1 - chase.getMonsterDangerRatio();
     const dangerWidth = Math.round(Math.max(0, 186 * remaining));
     const monsterColor = boss ? 0x823c38 : underground ? (underground.hits ? 0x823c38 : 0x9c764e) :
@@ -308,7 +309,7 @@ export class HUDScene extends Phaser.Scene {
       this.textTimer = TEXT_REFRESH_MS;
       const roadSpeed = this.alienCombat.captive || boss?.captive ? 0 : chase.playerSpeed;
       this.speedText.setText(`${Math.round((underground?.speed ?? roadSpeed) / 5) * 5} KM/H`);
-      this.distanceText.setText(`${Math.floor(chase.totalDistanceMeters)} m`);
+      this.distanceText.setText(formatMeters(chase.totalDistanceMeters));
 
       if (settings.get('showFps')) {
         let fps = `${Math.round(this.game.loop.actualFps)} FPS`;
@@ -336,5 +337,28 @@ export class HUDScene extends Phaser.Scene {
 
     // 5. Shortcut active banner
     this.shortcutBanner.setVisible(!underground && chase.shortcutTimer > 0);
+  }
+
+  showCycleAlert(cycleNumber) {
+    const templates = ENDLESS_CONFIG.cycleAlerts;
+    const text = templates[(cycleNumber - 2) % templates.length].replace('{cycle}', String(cycleNumber));
+    const { width, height } = this.scale;
+    const banner = this.add.text(width / 2, height * 0.24, text, {
+      fontFamily: FONT,
+      fontSize: '18px',
+      fontStyle: 'bold',
+      color: '#ff9e80',
+      stroke: '#0e090a',
+      strokeThickness: 5
+    }).setOrigin(0.5).setDepth(60).setAlpha(0);
+
+    this.tweens.add({
+      targets: banner,
+      alpha: 1,
+      duration: 240,
+      hold: 2000,
+      yoyo: true,
+      onComplete: () => banner.destroy()
+    });
   }
 }

@@ -23,7 +23,7 @@ export class Pistol {
     this.damageMultiplier = 1;
     this.dragMultiplier = 1;
     this.reloadMultiplier = 1;
-    this.golden = Math.random() < 0.25;
+    this.golden = Math.random() < 0.05;
     this.hide();
   }
 

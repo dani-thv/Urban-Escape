@@ -152,8 +152,8 @@ export class GameScene extends Phaser.Scene {
       this.openPause();
       return;
     }
-    if (!this.tutorialMode && !this.boss.used && !this.underground && !this.alienCombat.busy &&
-        !this.chaseSystem.isCaught() && this.chaseSystem.totalDistanceMeters >= BOSS_CONFIG.meters) {
+    if (!this.tutorialMode && !this.boss.active && !this.underground && !this.alienCombat.busy &&
+        !this.chaseSystem.isCaught() && this.chaseSystem.totalDistanceMeters >= this.boss.nextSpawnMeters) {
       this.boss.start();
     }
     if (this.boss.cinematic) {
@@ -655,8 +655,15 @@ export class GameScene extends Phaser.Scene {
       lane: Math.round(this.playerState.playerX / GAME_CONSTANTS.LANE_WIDTH),
       health: this.chaseSystem.health,
       weapon: this.pistol.id,
-      golden: this.pistol.golden
+      golden: this.pistol.golden,
+      cycle: Math.max(1, this.boss?.cycleNumber || 1),
+      bossesDefeated: this.boss?.defeatedCount || 0
     });
+  }
+
+  showCycleAlert(cycleNumber) {
+    this.audioManager?.playBossCue('roar');
+    this.scene.get('HUDScene')?.showCycleAlert?.(cycleNumber);
   }
 
   cleanup() {

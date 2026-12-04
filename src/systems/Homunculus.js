@@ -1,4 +1,5 @@
 import { BOSS_CONFIG as BOSS } from '../config/BossConfig.js';
+import { ENDLESS_CONFIG, getBossCycleScaling } from '../config/EndlessConfig.js';
 import { GAME_CONSTANTS as WORLD, VIEW } from '../config/GameConfig.js';
 import { MONSTER_CONFIG } from '../config/GameplayBalance.js';
 import { settings } from '../config/Settings.js';
@@ -30,6 +31,10 @@ export class Homunculus {
     this.ink = scene.add.graphics().setDepth(18).setVisible(false);
     this.used = false;
     this.state = 'idle';
+    this.cycleNumber = 0;
+    this.defeatedCount = 0;
+    this.nextSpawnMeters = ENDLESS_CONFIG.firstBossMeters;
+    this.scaling = getBossCycleScaling(1);
   }
 
   get active() { return this.state !== 'idle'; }
@@ -38,6 +43,7 @@ export class Homunculus {
   get targetable() { return this.state === 'exposed'; }
   get targetDepth() { return BOSS.targetDepth; }
   get phase() { return BOSS.phases[this.tier]; }
+  get maxHp() { return Math.round(this.phase.hp * (this.scaling?.hpMultiplier ?? 1)); }
   get lane() { return Math.max(-1, Math.min(1, Math.round(this.scene.playerState.playerX / WORLD.LANE_WIDTH))); }
 
   start(entry = 'intro') {
@@ -58,15 +64,25 @@ export class Homunculus {
     pistol.hide();
     audioManager.stopAmbient();
     this.ink.setVisible(true);
+    this.cycleNumber += 1;
+    this.scaling = getBossCycleScaling(this.cycleNumber);
     this.tier = entry === 'intro' ? 0 : Number(entry) - 1;
-    this.hp = this.phase.hp;
+    this.hp = this.maxHp;
     this.cycle = 0;
     this.cues = 0;
     this.hitFlash = 0;
     this.captureUsed = false;
+    this.grabsRemaining = 1 + this.scaling.extraGrabs;
     this.box = null;
     this.scene.inputManager.flush();
-    if (entry === 'intro') this.enter('intro', BOSS.intro);
+    if (entry === 'intro') {
+      if (this.cycleNumber === 1) {
+        this.enter('intro', BOSS.intro);
+      } else {
+        this.enter('intro', ENDLESS_CONFIG.shortIntroDuration);
+        this.scene.showCycleAlert?.(this.cycleNumber);
+      }
+    }
     else this.beginFight();
   }
 
@@ -84,10 +100,11 @@ export class Homunculus {
   }
 
   nextPattern() {
-    if (this.tier === 2 && !this.captureUsed) {
+    if (this.tier === 2 && this.grabsRemaining > 0 && (!this.captureUsed || Math.random() < 0.45)) {
       this.captureUsed = true;
+      this.grabsRemaining -= 1;
       this.scene.audioManager.playBossCue('grab-warning');
-      this.enter('grab-warning', BOSS.capture.warning);
+      this.enter('grab-warning', BOSS.capture.warning * (this.scaling?.warningScale ?? 1));
       return;
     }
     const count = this.phase.patterns.length;
@@ -105,7 +122,7 @@ export class Homunculus {
     const { chaseSystem, spawnerSystem } = this.scene;
     const speed = Math.max(chaseSystem.playerSpeed, chaseSystem.baseSpeedAt(chaseSystem.totalDistanceMeters) * 1.16);
     const lanes = [-1, 0, 1];
-    const count = this.tier === 2 ? 4 : 3;
+    const count = (this.tier === 2 ? 4 : 3) + (this.scaling?.parkourExtraRows ?? 0);
     let lane = this.lane;
     let posture = Math.random() < 0.5 ? 'duck' : 'jump';
     for (let row = 0; row < count; row++) {
@@ -127,13 +144,13 @@ export class Homunculus {
     const { pistol, roadTools, grenade, audioManager } = this.scene;
     roadTools.clear();
     grenade.clear();
-    this.gripLeft = BOSS.capture.rounds;
+    this.gripLeft = BOSS.capture.rounds + (this.scaling?.captureRoundsExtra ?? 0);
     this.squeezeAt = BOSS.capture.firstSqueeze;
     const needed = this.gripLeft - pistol.rounds - pistol.reserve;
     if (needed > 0) pistol.collect(needed);
     this.enter('grapple', Infinity);
     audioManager.playBossCue('grab');
-    this.squeeze(BOSS.capture.initialDamage);
+    this.squeeze(Math.round(BOSS.capture.initialDamage * (this.scaling?.damageMultiplier ?? 1)));
   }
 
   squeeze(amount) {
@@ -173,7 +190,7 @@ export class Homunculus {
   startWarning() {
     this.spitPlayed = false;
     this.scene.audioManager.playBossCue(this.attack, true);
-    this.enter('warning', this.phase.warning);
+    this.enter('warning', this.phase.warning * (this.scaling?.warningScale ?? 1));
   }
 
   resolveAttack() {
@@ -199,7 +216,7 @@ export class Homunculus {
     this.acidHit = true;
     this.clean = false;
     player.setInvulnerable(upgrades.impactGrace);
-    chase.takeDamage(BOSS.damage[this.attack], 0);
+    chase.takeDamage(Math.round(BOSS.damage[this.attack] * (this.scaling?.damageMultiplier ?? 1)), 0);
     audioManager.playHit();
     if (acid) this.scene.flash(220, 49, 111, 30);
     else this.scene.flash(200, 111, 22, 17);
@@ -214,7 +231,7 @@ export class Homunculus {
     if (!onRoad && ((this.clean && !tookDamage) || pistol.rounds + pistol.reserve <= 2)) {
       this.box = spawnerSystem.spawnObject(AMMO, this.weakLane, 480);
     }
-    this.enter('exposed', this.phase.exposure);
+    this.enter('exposed', this.phase.exposure * (this.scaling?.exposureScale ?? 1));
   }
 
   hit(damage, weapon) {
@@ -226,7 +243,9 @@ export class Homunculus {
     this.scene.spawnerSystem.getActiveObjects().filter(object => object.type !== AMMO)
       .forEach(object => { object.collected = true; object.sprite?.setVisible(false); });
     if (this.tier === BOSS.phases.length - 1) {
-      if (!this.scene.tutorialMode) Achievements.notify('boss_defeated', { tutorial: false });
+      this.defeatedCount += 1;
+      this.nextSpawnMeters = this.scene.chaseSystem.totalDistanceMeters + ENDLESS_CONFIG.bossIntervalMeters;
+      if (!this.scene.tutorialMode) Achievements.notify('boss_defeated', { tutorial: false, count: this.defeatedCount, cycle: this.cycleNumber });
       this.scene.audioManager.stopMusic();
       this.scene.audioManager.playBossCue('collapse');
       this.scene.pistol.hide();
@@ -245,7 +264,11 @@ export class Homunculus {
     spawnerSystem.safeUntil = spawnerSystem.progress + BOSS.returnGrace * spawnerSystem.peakSpeed(spawnerSystem.progress);
     spawnerSystem.encounters.delayUntil(spawnerSystem.surfaceSafeTime);
     spawnerSystem.manualMode = this.wasManual;
-    upgrades.nextOffer = Math.max(upgrades.nextOffer, spawnerSystem.surfaceSafeTime);
+    upgrades.nextOffer = ENDLESS_CONFIG.reward.triggerBonusOffer
+      ? spawnerSystem.surfaceSafeTime + 0.5
+      : Math.max(upgrades.nextOffer, spawnerSystem.surfaceSafeTime);
+    chase.health = Math.min(chase.maxHealth, chase.health + ENDLESS_CONFIG.reward.healthRestore(this.cycleNumber));
+    this.scene.pistol?.collect(ENDLESS_CONFIG.reward.ammoRestore(this.cycleNumber));
     this.enter('return', BOSS.returnGrace);
     audioManager.stopMusic();
     audioManager.startAmbient(false);
@@ -313,7 +336,7 @@ export class Homunculus {
         break;
       case 'transform':
         this.tier++;
-        this.hp = this.phase.hp;
+        this.hp = this.maxHp;
         this.scene.audioManager.bossPhase = this.tier + 1;
         this.cycle = 0;
         this.nextPattern();
@@ -611,6 +634,6 @@ export class Homunculus {
 
   get label() {
     if (this.cinematic || this.state === 'return') return '';
-    return `HOMÚNCULO · ${this.tier + 1}/3`;
+    return `HOMÚNCULO · CICLO ${this.cycleNumber} · ${this.tier + 1}/3`;
   }
 }
