@@ -25,6 +25,28 @@ export const MOVEMENT_CONFIG = {
   jump: { chainWindow: 0.85, dragPerRepeat: 0.12, maxDrag: 0.24, landingDragSeconds: 0.30 }
 };
 
+export const ALIEN_CONFIG = {
+  trialHealth: 18,
+  maxTier: 6,
+  firstSecond: 12,
+  interval: 9,
+  chance: 0.67,
+  ammoReward: 4,
+  types: {
+    mauler: { unlock: 1, health: 50, healthStep: 15, damage: 24, damageStep: 3, cue: 1010,
+      slow: 0.57, duration: 1.4, punchSpeed: 660, punchInterval: 0.43, duckClearance: 0.42,
+      contactDamage: 28, stunSeconds: 0.72, stunSpeed: 0.40 },
+    cocoon: { unlock: 2, health: 60, healthStep: 16, damage: 10, damageStep: 2, cue: 530, drain: 16 },
+    ember: { unlock: 2, health: 46, healthStep: 13, damage: 8, damageStep: 2, cue: 1080,
+      projectileSpeed: 500, speedStep: 60, lockDepth: 420, burnTime: 3.2, burnDps: 8, contactDamage: 13 },
+    wing: { unlock: 3, health: 62, healthStep: 15, damage: 22, damageStep: 3, cue: 770,
+      slow: 0.72, duration: 2.35, durationStep: 0.12, obstacles: [0.26, 0.67] }
+  }
+};
+
+export const wingCarrySeconds = tier => ALIEN_CONFIG.types.wing.duration + tier * ALIEN_CONFIG.types.wing.durationStep;
+export const wingFirstSide = lane => lane === 1 ? -1 : 1;
+
 export const ECONOMY = {
   health: { max: 100, obstacle: 25, car: 30, fall: 40, drink: 25, impactGrace: 0.40 },
   ammo: { carry: 24, box: 6, shotDragTime: 0.28 },
@@ -56,6 +78,7 @@ export const CARD_CONFIG = {
     reload: { max: 3, step: 0.12, rarity: 'uncommon' },
     stride: { max: 3, step: 0.04, rarity: 'uncommon' },
     armor: { max: 3, step: 0.08, rarity: 'rare' },
+    fireResistance: { max: 3, step: 0.20, rarity: 'uncommon' },
     luck: { max: 3, step: 0.25, rarity: 'uncommon' }
   },
   tools: {
@@ -68,7 +91,18 @@ export const CARD_CONFIG = {
       rarity: 'rare', duration: [1, 1, 1, 1], cooldown: [34, 27, 27, 27], healthCost: [12, 12, 8, 8],
       scrapPhaseLevel: 4
     },
-    nail: { rarity: 'uncommon', duration: [2, 2, 3], cooldown: [28, 22, 22] }
+    nail: { rarity: 'uncommon', duration: [2, 2, 3], cooldown: [28, 22, 22] },
+    anchor: { rarity: 'uncommon', duration: [1.3, 1.3, 1.65], cooldown: [26, 26, 20], healthCost: [10, 6, 6], speed: 0.56 },
+    lung: { rarity: 'rare', duration: [3.48, 3.48, 3.48], cooldown: [32, 26, 26], changeTime: 1.48,
+      speed: [1.25, 1.25, 1.38] },
+    hammer: { rarity: 'rare', duration: [0.66], cooldown: [38], reach: 430, impactTime: 0.23 },
+    jumpPad: { rarity: 'uncommon', duration: [0.44], cooldown: [30], depth: 400, velocity: 970,
+      speed: 1.42, landingDamage: 18, clearance: 260 },
+    grenade: {
+      rarity: 'rare', duration: [0.46, 0.46, 0.46], cooldown: [28, 22, 22],
+      damage: 180, sideDamage: [0.5, 0.5, 0.75], range: 1350, emptyRange: 980,
+      depthRadius: [155, 155, 220], blastDuration: 0.48
+    }
   }
 };
 

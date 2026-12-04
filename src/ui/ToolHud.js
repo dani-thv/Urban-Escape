@@ -8,11 +8,11 @@ import { ConsumableView } from './ConsumableView.js';
 const SLOT = 41;
 
 export class ToolHud {
-  constructor(scene, upgrades, activate) {
+  constructor(scene, upgrades, activate, player, showAirEmote) {
     this.upgrades = upgrades;
     this.effects = scene.add.graphics().setDepth(9);
     this.maskView = new MaskView(scene);
-    this.consumables = new ConsumableView(scene);
+    this.consumables = new ConsumableView(scene, player, showAirEmote);
     this.panel = scene.add.graphics().setDepth(25);
     const style = { fontFamily: FONT, fontSize: '11px', color: MENU_TONES.STR.IVORY };
     this.slots = TOOL_ACTIONS.map((action, i) => {

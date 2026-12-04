@@ -28,6 +28,7 @@ export class StreetSupply {
     this.health = this.maxHealth = health;
     this.recovery = recovery;
     this.fragile = fragile;
+    this.demolished = false;
     this.collected = false;
     this.dust = 0;
     this.age = 0;
@@ -50,7 +51,12 @@ export class StreetSupply {
     return pending;
   }
 
-  get intact() { return this.type === SCRAP && (!this.fragile || this.health > 0); }
+  get intact() { return this.type === SCRAP && !this.demolished && (!this.fragile || this.health > 0); }
+
+  demolish() {
+    this.demolished = true;
+    this.dust = COLLAPSE_TIME;
+  }
 
   shoot(damage) {
     if (this.fragile) this.health = Math.max(0, this.health - damage);

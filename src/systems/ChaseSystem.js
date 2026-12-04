@@ -3,7 +3,8 @@ import { ECONOMY, MONSTER_CONFIG as MONSTER } from '../config/GameplayBalance.js
 const clampLead = lead => Math.min(MONSTER.maxLead, Math.max(0, lead));
 
 export class ChaseSystem {
-  constructor() {
+  constructor(pursuit = true) {
+    this.pursuit = pursuit;
     this.reset();
   }
 
@@ -12,7 +13,7 @@ export class ChaseSystem {
     this.totalDistanceMeters = 0;
     this.health = ECONOMY.health.max;
     this.damageMultiplier = 1;
-    this.monsterDistance = MONSTER.startLead;
+    this.monsterDistance = this.pursuit ? MONSTER.startLead : MONSTER.maxLead;
     this.lastMistake = -Infinity;
     this.nextShortcut = 0;
     this.shortcutTimer = 0;
@@ -43,6 +44,8 @@ export class ChaseSystem {
     this.playerSpeed = sustainableSpeed * shortcutMultiplier * drag * movementMultiplier;
     const advance = Math.min(deltaSeconds, maxTravel / this.playerSpeed);
     this.shortcutTimer = Math.max(0, this.shortcutTimer - deltaSeconds);
+    this.totalDistanceMeters += this.playerSpeed * advance * MONSTER.metersPerUnit;
+    if (!this.pursuit) return advance;
     const leadRatio = this.monsterDistance / MONSTER.maxLead;
     const pace = MONSTER.nearPace + (MONSTER.farPace - MONSTER.nearPace) * leadRatio;
     this.monsterSpeed = sustainableSpeed * pace +
@@ -54,7 +57,6 @@ export class ChaseSystem {
     const protectedLead = this.fissureTime > 0 && protectedFromFissures && this.monsterDistance > 0
       ? MONSTER.fissure.protectedLeadFloor : 0;
     this.monsterDistance = Math.max(protectedLead, clampLead(this.monsterDistance + change * advance));
-    this.totalDistanceMeters += this.playerSpeed * advance * MONSTER.metersPerUnit;
     return advance;
   }
 

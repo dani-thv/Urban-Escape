@@ -219,9 +219,10 @@ export class AudioManager {
     this.pursuitBus = null;
   }
 
-  startAmbient() {
+  startAmbient(pursuit = true) {
     this.startMusic('run');
     this.ensureAudioContext();
+    if (!pursuit) return;
 
     if (this.hasPhaserAudio && this.scene.cache.audio.has(ASSET_KEYS.AUDIO.GROWL)) {
       if (!this.growlSound) {
@@ -368,6 +369,7 @@ export class AudioManager {
     }
 
     // 2. Reactive Footsteps rhythmic playback
+    if (playerSpeed <= 0) return;
     const speedRatio = Math.max(0.1, playerSpeed / GAME_CONSTANTS.BASE_SPEED);
     const stepInterval = this.baseStepInterval / speedRatio;
 
@@ -697,6 +699,99 @@ export class AudioManager {
     }
   }
 
+  playAlienImpact(id, weapon, killed) {
+    const ctx = shared.ctx;
+    if (!ctx) return;
+    // Leave room for the weapon report before the separate impact.
+    const time = ctx.currentTime + (weapon === 'shotgun' ? 0.06 : 0.026);
+    const pitch = { mauler: 420, cocoon: 810, ember: 1220, wing: 660 }[id];
+    const level = weapon === 'smg' ? 0.19 : 0.27;
+    this.playToolNoise(time, pitch, pitch * 0.36, 0.11, level);
+    this.playImpactTone(shared.sfxBus, time, pitch * 0.28, 54, 0.085, level * 0.62);
+    if (killed) {
+      this.playToolNoise(time + 0.065, pitch * 0.83, 115, 0.29, 0.28);
+      this.playImpactTone(shared.sfxBus, time + 0.09, 98, 31, 0.26, 0.19);
+    }
+  }
+
+  playAlienPain(id, sustained) {
+    const ctx = shared.ctx;
+    if (!ctx) return;
+    const time = ctx.currentTime;
+    const heat = id === 'ember';
+    const voice = ctx.createOscillator();
+    voice.type = 'sawtooth';
+    const length = sustained ? 0.19 : 0.28;
+    voice.frequency.setValueAtTime(heat ? 224 : 165, time);
+    voice.frequency.exponentialRampToValueAtTime(heat ? 117 : 75, time + length);
+    this.playImpactTone(shared.sfxBus, time, heat ? 960 : 640, 360, length, sustained ? 0.15 : 0.29, voice, 1.2);
+    this.playToolNoise(time + 0.02, heat ? 1420 : 720, heat ? 630 : 240, length, sustained ? 0.13 : 0.19);
+  }
+
+  playAlienCue(id) {
+    this.ensureAudioContext();
+    const ctx = shared.ctx;
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const tone = (from, to, length, level, offset = 0) =>
+      this.playImpactTone(shared.sfxBus, t + offset, from, to, length, level);
+    const noise = (from, to, length, level, offset = 0) =>
+      this.playToolNoise(t + offset, from, to, length, level);
+    switch (id) {
+      case 'mauler':
+        tone(87, 40, 0.42, 0.28);
+        noise(410, 110, 0.43, 0.26, 0.04);
+        break;
+      case 'cocoon':
+        tone(126, 54, 0.33, 0.22);
+        noise(340, 100, 0.39, 0.30);
+        noise(1320, 355, 0.18, 0.22, 0.06);
+        break;
+      case 'ember':
+        tone(152, 280, 0.24, 0.13);
+        noise(520, 1750, 0.12, 0.17);
+        noise(1720, 425, 0.32, 0.29, 0.08);
+        break;
+      case 'wing':
+        for (const offset of [0, 0.16, 0.36]) {
+          noise(475, 120, 0.18, 0.26, offset);
+          tone(138, 54, 0.17, 0.13, offset + 0.024);
+        }
+        break;
+      case 'snatch': noise(1080, 138, 0.29, 0.28); tone(128, 48, 0.21, 0.17, 0.04); break;
+      case 'punch': noise(490, 1050, 0.24, 0.25); tone(71, 37, 0.20, 0.13); break;
+      case 'release': tone(205, 67, 0.21, 0.17); noise(890, 184, 0.3, 0.3); break;
+      case 'ignite': noise(620, 275, 0.48, 0.32); noise(1680, 700, 0.2, 0.21, 0.17); break;
+      case 'slam': tone(108, 30, 0.31, 0.46); noise(460, 143, 0.28, 0.31); break;
+      case 'crack':
+        tone(132, 27, 0.31, 0.48);
+        for (const [offset, pitch] of [[0, 1220], [0.038, 1980], [0.09, 960]]) noise(pitch, 340, 0.085, 0.48, offset);
+        break;
+      case 'weaponDrop': noise(2800, 900, 0.14, 0.33); tone(1060, 430, 0.08, 0.22, 0.07); break;
+      case 'bite': tone(172, 43, 0.38, 0.31); noise(1240, 260, 0.37, 0.48); break;
+      case 'drop': tone(85, 24, 0.46, 0.48); noise(580, 147, 0.42, 0.43); break;
+      case 'strain': this.playTentacleStrain(0.83); break;
+      case 'fall': this.playFallCry(); noise(720, 250, 0.72, 0.4); break;
+      case 'scream': {
+        const voice = ctx.createOscillator();
+        const tremble = ctx.createOscillator();
+        const vibrato = ctx.createGain();
+        voice.type = 'sawtooth';
+        voice.frequency.setValueAtTime(249, t);
+        voice.frequency.exponentialRampToValueAtTime(495, t + 0.19);
+        voice.frequency.exponentialRampToValueAtTime(180, t + 0.96);
+        tremble.frequency.value = 17;
+        vibrato.gain.value = 39;
+        tremble.connect(vibrato).connect(voice.frequency);
+        tremble.start(t);
+        tremble.stop(t + 0.97);
+        this.playImpactTone(shared.sfxBus, t, 1160, 620, 0.97, 0.52, voice, 1.25);
+        noise(610, 193, 0.68, 0.2);
+        break;
+      }
+    }
+  }
+
   playToolActivation(id) {
     const ctx = shared.ctx;
     if (!ctx) return;
@@ -710,6 +805,18 @@ export class AudioManager {
       this.playImpactTone(shared.sfxBus, time + 0.11, 980, 310, 0.08, 0.11);
       this.playToolNoise(time + 0.17, 690, 82, 0.29, 0.22);
       this.playImpactTone(shared.sfxBus, time + 0.23, 140, 52, 0.38, 0.16);
+    } else if (id === 'anchor') {
+      this.playImpactTone(shared.sfxBus, time + 0.14, 1120, 245, 0.21, 0.19);
+      this.playToolNoise(time + 0.17, 620, 110, 0.22, 0.16);
+    } else if (id === 'lung') {
+      this.playToolNoise(time + 0.22, 440, 104, 0.34, 0.20);
+      this.playImpactTone(shared.sfxBus, time + 0.64, 100, 45, 0.30, 0.15);
+      this.playToolNoise(time + 1.05, 240, 780, 0.45, 0.18);
+    } else if (id === 'jumpPad') {
+      this.playToolNoise(time, 680, 180, 0.2, 0.13);
+    } else if (id === 'grenade') {
+      this.playImpactTone(shared.sfxBus, time, 1700, 720, 0.085, 0.13);
+      this.playToolNoise(time + 0.045, 720, 183, 0.22, 0.13);
     } else if (id === 'nail') {
       for (const [offset, pitch] of [[0.16, 980], [0.31, 820], [0.46, 1020]]) {
         this.playToolNoise(time + offset, pitch, 178, 0.10, 0.20);
@@ -723,6 +830,31 @@ export class AudioManager {
     const noise = shared.ctx.createBufferSource();
     noise.buffer = shared.noiseBuffer;
     this.playImpactTone(shared.sfxBus, time, from, to, length, volume, noise);
+  }
+
+  playGrenadeExplosion() {
+    if (!shared.ctx) return;
+    const time = shared.ctx.currentTime;
+    this.playImpactTone(shared.sfxBus, time, 107, 33, 0.36, 0.25);
+    this.playToolNoise(time, 1710, 94, 0.44, 0.29);
+    this.playToolNoise(time + 0.12, 610, 138, 0.33, 0.14);
+  }
+
+  playRoadToolCue(cue) {
+    if (!shared.ctx) return;
+    const time = shared.ctx.currentTime;
+    if (cue === 'demolition') {
+      this.playImpactTone(shared.sfxBus, time, 180, 38, 0.26, 0.24);
+      this.playToolNoise(time, 1540, 130, 0.36, 0.26);
+    } else if (cue === 'swing') {
+      this.playToolNoise(time, 460, 86, 0.17, 0.16);
+    } else if (cue === 'bounce') {
+      this.playImpactTone(shared.sfxBus, time, 88, 250, 0.31, 0.20);
+      this.playToolNoise(time, 400, 820, 0.2, 0.11);
+    } else if (cue === 'landing') {
+      this.playImpactTone(shared.sfxBus, time, 114, 37, 0.23, 0.19);
+      this.playToolNoise(time, 710, 80, 0.22, 0.16);
+    }
   }
 
   playNailRecovery() {

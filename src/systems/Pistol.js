@@ -80,9 +80,9 @@ export class Pistol {
     };
   }
 
-  collect() {
+  collect(amount = AMMO.box) {
     if (this.reserve >= this.reserveCapacity) return false;
-    this.reserve = Math.min(this.reserveCapacity, this.reserve + AMMO.box);
+    this.reserve = Math.min(this.reserveCapacity, this.reserve + amount);
     return true;
   }
 

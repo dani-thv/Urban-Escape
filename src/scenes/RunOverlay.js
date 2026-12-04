@@ -11,22 +11,23 @@ const FIRE_CONFIRM_DELAY_SECONDS = 1;
 export class RunOverlay extends Phaser.Scene {
   constructor() { super('RunOverlay'); }
 
-  create({ upgrades, showStats, close }) {
+  create({ upgrades, showStats, close, preview = null }) {
     this.upgrades = upgrades;
     this.closeOverlay = close;
     this.closed = false;
     this.stats = showStats;
+    this.preview = preview;
     this.audio = new AudioManager(this);
     this.unfocused = false;
     this.remaining = OFFER_SECONDS;
-    this.selection = 1;
+    this.selection = preview ? 0 : 1;
     this.cardAge = 0;
     this.scene.bringToTop();
     this.backdrop = createBackdrop(this, 0.73);
     this.root = this.add.container();
     this.frame = this.add.graphics();
     this.root.add(this.frame);
-    this.heading = this.text(0, -175, this.stats ? 'ESTADÍSTICAS' : 'ELIGE UNA CARTA', 30);
+    this.heading = this.text(0, -175, this.stats ? 'ESTADÍSTICAS' : preview ? 'VISTA DE CARTA' : 'ELIGE UNA CARTA', 30);
     if (this.stats) this.buildStats();
     else this.buildOffer();
 
@@ -46,20 +47,21 @@ export class RunOverlay extends Phaser.Scene {
 
   layout(w, h) {
     this.portrait = w / h < 1;
-    const panelW = this.portrait ? 460 : 850;
-    const panelH = this.portrait ? 700 : 432;
+    const panelW = this.portrait || this.preview ? 460 : 850;
+    const panelH = this.portrait && !this.preview ? 700 : 432;
     const scale = Math.min((w - 32) / panelW, (h - 32) / panelH, this.portrait ? 3 : 1.16);
     this.backdrop.setSize(w, h);
     this.root.setPosition(w / 2, h / 2).setScale(scale);
     drawPanel(this.frame, 0, 0, panelW, panelH);
-    this.heading.setY(this.portrait ? -306 : -175);
+    this.heading.setY(this.portrait && !this.preview ? -306 : -175);
     if (this.stats) {
       this.renderStats();
     } else {
-      this.timer.setY(this.portrait ? -258 : -132);
-      this.rerollButton.setY(this.portrait ? 305 : 167);
+      this.timer.setY(this.portrait && !this.preview ? -258 : -132);
+      this.offerButton.setY(this.portrait && !this.preview ? 305 : 167);
       this.cards.forEach((view, i) => {
-        view.root.setPosition(this.portrait ? 0 : (i - 1) * 270, this.portrait ? (i - 1) * 160 + 28 : 0);
+        view.root.setPosition(this.portrait || this.preview ? 0 : (i - 1) * 270,
+          this.portrait ? (this.preview ? 12 : (i - 1) * 160 + 28) : 0);
         view.hit.setPosition(0, this.portrait ? 0 : 22).setSize(this.portrait ? 412 : CARD_WIDTH,
           this.portrait ? 146 : CARD_HEIGHT);
         view.hit.input.hitArea.setTo(0, 0, view.hit.width, view.hit.height);
@@ -96,6 +98,7 @@ export class RunOverlay extends Phaser.Scene {
       `Freno al disparar     −${(pistol.shotDrag * 100).toFixed(1).replace('.', ',')} %`,
       `Tiempo de recarga     ${seconds(pistol.reloadSeconds)} s`,
       `Daño recibido         ${levels.armor ? '−' : ''}${levels.armor * 8} %`,
+      `Resistencia al fuego  ${Math.round(this.upgrades.fireResistance * 100)} %`,
       `${pistol.profile.name.padEnd(22)}${pistol.rounds}/${pistol.capacity} + ${pistol.reserve}/${pistol.reserveCapacity}`,
       `Suerte                ${Math.round(this.upgrades.luck * 100)} %`,
       `Rerolls restantes     ${this.upgrades.rerolls}`
@@ -126,10 +129,11 @@ export class RunOverlay extends Phaser.Scene {
   }
 
   buildOffer() {
-    this.timer = this.text(0, -132, '', 17);
+    this.timer = this.text(0, -132, this.preview?.hint ?? '', this.preview ? 14 : 17,
+      this.preview ? { wordWrap: { width: 410 } } : {});
     this.timerBar = this.add.graphics();
     this.root.add(this.timerBar);
-    this.cards = Array.from({ length: 3 }, (_, i) => {
+    this.cards = Array.from({ length: this.preview ? 1 : 3 }, (_, i) => {
       const root = this.add.container();
       this.root.add(root);
       const ink = this.add.graphics();
@@ -143,25 +147,30 @@ export class RunOverlay extends Phaser.Scene {
         kind: this.text(0, -63, '', 14, { color: MENU_TONES.STR.AMBER }, root),
         name: this.text(0, 32, '', 19, {}, root),
         description: this.text(0, 71, '', 16, { wordWrap: { width: 218 } }, root),
-        key: this.text(0, 110, `[${i + 1}]`, 14, {}, root)
+        key: this.text(0, 110, this.preview ? '' : `[${i + 1}]`, 14, {}, root)
       };
     });
-    this.rerollButton = createComicButton(this, 0, 167, '', null, () => this.reroll(), {
+    this.offerButton = createComicButton(this, 0, 167, '', null, () => {
+      if (this.preview) this.choose(0);
+      else this.reroll();
+    }, {
       width: 250, height: 38, fontSize: 15
     });
-    this.root.add(this.rerollButton);
+    this.root.add(this.offerButton);
     this.refreshOffer();
   }
 
+  get offerCards() { return this.preview ? [this.preview.card] : this.upgrades.offer.cards; }
+
   refreshOffer() {
     this.cardAge = 0;
-    this.upgrades.offer.cards.forEach((card, i) => {
+    this.offerCards.forEach((card, i) => {
       const view = this.cards[i];
       view.kind.setText(card.level ? `${card.kind} · Nivel ${card.level}` : card.kind);
       view.name.setText(card.name);
       view.description.setText(card.details);
     });
-    this.rerollButton.setLabel(`[R] Rerolls restantes  ${this.upgrades.rerolls}`);
+    this.offerButton.setLabel(this.preview ? 'PROBAR [ENTER]' : `[R] Rerolls restantes  ${this.upgrades.rerolls}`);
     this.renderCards();
   }
 
@@ -169,6 +178,7 @@ export class RunOverlay extends Phaser.Scene {
     const width = this.portrait ? 412 : CARD_WIDTH;
     const height = this.portrait ? 146 : CARD_HEIGHT;
     const top = this.portrait ? -73 : -86;
+    const cards = this.offerCards;
     this.cards.forEach(({ ink }, i) => {
       const selected = i === this.selection;
       const border = selected ? 2 : 1;
@@ -178,7 +188,7 @@ export class RunOverlay extends Phaser.Scene {
       ink.fillRect(-width / 2 + border, top + border, width - border * 2, height - border * 2);
       const bob = Math.round(Math.sin(this.cardAge / 230 + i) * 3);
       const appearance = Math.min(1, this.cardAge / 220);
-      drawUpgradeIcon(ink, this.upgrades.offer.cards[i].id, this.portrait ? -133 : 0,
+      drawUpgradeIcon(ink, cards[i].id, this.portrait ? -133 : 0,
         (this.portrait ? 0 : -20) + bob, this.portrait ? 7 : 5, appearance, this.cardAge);
     });
   }
@@ -191,30 +201,34 @@ export class RunOverlay extends Phaser.Scene {
 
   choose(index) {
     if (this.closed) return;
-    this.upgrades.choose(index);
+    if (!this.preview) this.upgrades.choose(index);
     this.audio.playUiMove();
-    this.finish();
+    this.finish(Boolean(this.preview));
   }
 
   reroll() {
     if (this.closed) return;
     if (!this.upgrades.reroll()) {
-      this.rerollButton.setLabel(this.upgrades.rerolls ? 'Sin cartas nuevas' : 'Sin rerolls');
+      this.offerButton.setLabel(this.upgrades.rerolls ? 'Sin cartas nuevas' : 'Sin rerolls');
       return;
     }
     this.audio.playUiMove();
     this.refreshOffer();
   }
 
-  finish() {
+  finish(accepted = false) {
     this.closed = true;
     this.scene.stop();
-    this.closeOverlay();
+    this.closeOverlay(accepted);
   }
 
   onKey(event) {
     if (event.repeat || this.closed) return;
-    if (this.stats) {
+    if (this.preview) {
+      if (event.code === 'Escape') this.finish();
+      else if (event.code === 'Enter' || event.code === 'NumpadEnter' || event.code === 'KeyJ') this.choose(0);
+      else return;
+    } else if (this.stats) {
       if (event.code !== 'Escape' && event.code !== 'Tab') return;
       this.finish();
     } else {
@@ -239,14 +253,18 @@ export class RunOverlay extends Phaser.Scene {
 
   update(_time, delta) {
     if (this.stats || this.closed || this.unfocused || document.hidden) return;
-    this.remaining = Math.max(0, this.remaining - delta / 1000);
     this.cardAge += delta;
+    if (this.preview) {
+      this.renderCards();
+      return;
+    }
+    this.remaining = Math.max(0, this.remaining - delta / 1000);
     const timer = `${Math.ceil(this.remaining)} s`;
     if (this.timer.text !== timer) this.timer.setText(timer);
     const barY = this.portrait ? -235 : -111;
     this.timerBar.clear().fillStyle(0x514634, 1).fillRect(-120, barY, 240, 3);
     this.timerBar.fillStyle(MENU_TONES.AMBER, 1).fillRect(-120, barY, 240 * this.remaining / OFFER_SECONDS, 3);
-    this.renderCards();
     if (!this.remaining) this.choose(this.selection);
+    else this.renderCards();
   }
 }

@@ -55,6 +55,8 @@ export class WorldObject {
   /** Activates this (pooled) instance at the far end of a lane. */
   spawn(laneIndex, z = GAME_CONSTANTS.SPAWN_Z) {
     this.laneIndex = laneIndex;
+    this.wingObstacle = false;
+    this.passedOver = false;
     this.z = z;
     this.drawDistance = Math.max(z, GAME_CONSTANTS.Z_MAX);
     this.previousZ = z;
@@ -203,7 +205,7 @@ export class WorldObject {
    * @param {PlayerState} player
    * @returns {{ collided: boolean, type: string, action: string }}
    */
-  checkCollision(player) {
+  checkCollision(player, aboveTraffic = false, padAirborne = false) {
     if (this.despawned || this.collected) {
       return NO_COLLISION;
     }
@@ -224,6 +226,8 @@ export class WorldObject {
     // Lane match! Now check vertical dodging mechanics per object type
     switch (this.type) {
       case OBJECT_TYPES.CAR:
+        if (padAirborne) this.passedOver = true;
+        if (this.passedOver) return NO_COLLISION;
         this.collected = true;
         return { collided: true, type: this.type, action: 'damage', damage: GAME_CONSTANTS.CAR_DAMAGE };
 
@@ -237,6 +241,7 @@ export class WorldObject {
       }
 
       case OBJECT_TYPES.FOOD_STAND_DUCK: {
+        if (aboveTraffic) return NO_COLLISION;
         // High awning: dodged if the player is ducking
         if (player.isDucking && player.duckFactor > 0.45) {
           return NO_COLLISION;

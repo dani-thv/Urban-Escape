@@ -1,12 +1,13 @@
 import Phaser from 'phaser';
 import { GAME_CONSTANTS, ASSET_KEYS, VIEW } from '../config/GameConfig.js';
-import { ECONOMY, MONSTER_CONFIG } from '../config/GameplayBalance.js';
-import { settings } from '../config/Settings.js';
+import { ALIEN_CONFIG, ECONOMY, MONSTER_CONFIG } from '../config/GameplayBalance.js';
+import { keyLabel, settings, TOOL_ACTIONS } from '../config/Settings.js';
+import { TOOL_TRIALS } from '../config/ToolTrials.js';
 import { PerspectiveEngine } from '../systems/PerspectiveEngine.js';
 import { ChaseSystem } from '../systems/ChaseSystem.js';
 import { SpawnerSystem } from '../systems/SpawnerSystem.js';
 import { Pistol } from '../systems/Pistol.js';
-import { MASK_BREATH_SECONDS, TOOL_HAND_SECONDS, RunUpgrades } from '../systems/RunUpgrades.js';
+import { MASK_BREATH_SECONDS, ROAD_TOOLS, TOOL_HAND_SECONDS, RunUpgrades } from '../systems/RunUpgrades.js';
 import { AMMO, SCRAP } from '../entities/StreetSupply.js';
 import { AudioManager } from '../systems/AudioManager.js';
 import { FISSURE } from '../entities/RoadFissure.js';
@@ -16,6 +17,10 @@ import { currentPhase } from '../systems/SegmentPlanner.js';
 import { PlayerState } from '../entities/PlayerState.js';
 import { InputManager } from '../input/InputManager.js';
 import { BackgroundEffects } from '../systems/BackgroundEffects.js';
+import { AlienCombat } from '../systems/AlienCombat.js';
+import { Grenade } from '../systems/Grenade.js';
+import { RoadTools } from '../systems/RoadTools.js';
+import { ALIEN } from '../entities/RoadAlien.js';
 import { bindResize } from '../ui/UiKit.js';
 
 const ROAD_HALF_WIDTH = 1.75; // In lanes
@@ -30,16 +35,20 @@ export class GameScene extends Phaser.Scene {
     super('GameScene');
   }
 
-  create() {
+  create({ trial = null } = {}) {
     // 1. Instantiate Core Systems & Entities
+    this.trial = trial;
     this.playerState = new PlayerState();
-    this.chaseSystem = new ChaseSystem();
+    this.chaseSystem = new ChaseSystem(!trial);
     this.pistol = new Pistol();
     this.upgrades = new RunUpgrades(this.pistol, this.chaseSystem);
     this.maskBreathCycle = -1;
     this.spawnerSystem = new SpawnerSystem(this, this.chaseSystem, this.pistol, this.upgrades);
     this.inputManager = new InputManager(this);
     this.audioManager = new AudioManager(this);
+    this.alienCombat = new AlienCombat(this);
+    this.grenade = new Grenade(this);
+    this.roadTools = new RoadTools(this);
     this.isGameOver = false;
     this.overlayOpen = false;
     this.underground = null;
@@ -56,6 +65,19 @@ export class GameScene extends Phaser.Scene {
 
     // UFOs, side buildings, ashes and speed lines
     this.backgroundEffects = new BackgroundEffects(this);
+    if (trial) {
+      if (!trial.tool && trial.lowHealth) this.chaseSystem.health = ALIEN_CONFIG.trialHealth;
+      this.pistol.equip(trial.weapon);
+      const tier = (trial.level ?? 1) - 1;
+      if (trial.tool) {
+        const scenario = TOOL_TRIALS[trial.tool].scenarios[trial.scenario];
+        this.upgrades.equipTool(trial.tool, trial.toolLevel);
+        if (scenario.armor) this.upgrades.setArmorLevel(scenario.armor);
+        this.spawnerSystem.startToolTrial(scenario, tier);
+      } else {
+        this.spawnerSystem.startAlienTrial(trial.enemy, tier);
+      }
+    }
 
     // Fill the window: backgrounds are scaled to cover it, with margin for parallax
     bindResize(this, (w, h) => {
@@ -64,16 +86,19 @@ export class GameScene extends Phaser.Scene {
     });
 
     // 4. Start Ambient Audio
-    this.audioManager.startAmbient();
+    this.audioManager.startAmbient(!trial);
 
     // 5. Launch HUD overlay scene in parallel
     this.scene.launch('HUDScene', {
       chaseSystem: this.chaseSystem,
       getUnderground: () => this.underground,
+      alienCombat: this.alienCombat,
+      trialStatus: trial ? () => this.trialStatus() : null,
       pistol: this.pistol,
       upgrades: this.upgrades,
       player: this.playerState,
       activateTool: slot => this.activateTool(slot),
+      showAirEmote: () => this.roadTools.airborne && !this.alienCombat.busy,
       showPistolTip: () => this.spawnerSystem.barricades === 1 &&
         this.spawnerSystem.getActiveObjects().some(obj => obj.fragile && obj.intact && obj.z > GAME_CONSTANTS.COLLISION_Z_THRESHOLD)
     });
@@ -98,7 +123,7 @@ export class GameScene extends Phaser.Scene {
       this.openPause();
       return;
     }
-    if (!this.underground && this.chaseSystem.elapsedTime >= this.upgrades.nextOffer &&
+    if (!this.trial && !this.underground && !this.alienCombat.busy && this.chaseSystem.elapsedTime >= this.upgrades.nextOffer &&
         this.spawnerSystem.offerSafe(this.chaseSystem.playerSpeed, this.upgrades.timeScale) &&
         this.upgrades.startOffer(this.chaseSystem.elapsedTime, this.spawnerSystem.reservedShots === 0)) {
       this.openRunOverlay(false);
@@ -121,24 +146,34 @@ export class GameScene extends Phaser.Scene {
     }
 
     // 2. Update Player Entity & Movement
-    this.playerState.update(deltaSeconds, this.chaseSystem.playerSpeed, actions);
+    this.playerState.update(deltaSeconds, this.chaseSystem.playerSpeed, this.alienCombat.playerActions(actions));
+    this.roadTools.checkLanding();
+    if (this.isGameOver) return;
     this.pistol.update(deltaSeconds, actions, () => this.firePistol(), cue => this.audioManager.playPistolCue(cue, this.pistol.id),
-      this.upgrades.handsBusy, () => this.spawnerSystem.canFire(this.pistolTarget()));
+      this.upgrades.handsBusy || this.alienCombat.stunned || (this.roadTools.airborne && !this.alienCombat.captive),
+      () => Boolean(this.alienCombat.captive) || this.spawnerSystem.canFire(this.pistolTarget()));
 
     // 3. Update Chase & Hazard Mechanics
-    const maxTravel = this.upgrades.parrying && !this.upgrades.canPhaseScrap
+    const maxTravel = this.alienCombat.captive ? 0 : this.upgrades.parrying && !this.upgrades.canPhaseScrap && !this.roadTools.aboveTraffic
       ? this.spawnerSystem.travelBeforeScrap(Math.round(this.playerState.playerX / GAME_CONSTANTS.LANE_WIDTH))
       : Infinity;
     const worldDelta = this.chaseSystem.update(deltaSeconds * this.upgrades.timeScale,
-      this.pistol.speedMultiplier * this.upgrades.streetSpeed * this.playerState.movementMultiplier, deltaSeconds,
+      this.pistol.speedMultiplier * this.upgrades.streetSpeed * this.playerState.movementMultiplier *
+      this.alienCombat.movementMultiplier * this.upgrades.roadToolSpeed * this.roadTools.speed, deltaSeconds,
       this.upgrades.protectedFromFissures, maxTravel);
 
     // 4. Update Spawner & Move World Objects
     this.spawnerSystem.update(worldDelta, this.chaseSystem.playerSpeed,
       this.upgrades.nextOffer - this.chaseSystem.elapsedTime, this.upgrades.timeScale);
+    const travel = worldDelta * this.chaseSystem.playerSpeed;
+    this.grenade.update(deltaSeconds, travel);
+    this.roadTools.update(deltaSeconds, travel);
+    this.alienCombat.update(deltaSeconds, worldDelta, travel, this.spawnerSystem.alien);
+    if (this.isGameOver) return;
 
     // 5. Render Pseudo-3D Road & Parallax
     this.renderRoadAndParallax(worldDelta);
+    this.roadTools.render();
 
     this.backgroundEffects.update(worldDelta, this.chaseSystem, this.playerState);
 
@@ -149,7 +184,7 @@ export class GameScene extends Phaser.Scene {
     // 7. Reactive Audio Feedback
     this.audioManager.update(
       deltaSeconds,
-      this.chaseSystem.playerSpeed,
+      this.alienCombat.captive ? 0 : this.chaseSystem.playerSpeed,
       this.chaseSystem.monsterDistance,
       this.chaseSystem.fissureTime
     );
@@ -169,7 +204,17 @@ export class GameScene extends Phaser.Scene {
     this.audioManager.setAmbientPaused(true);
     this.scene.pause('HUDScene');
     this.scene.pause();
-    this.scene.launch('PauseScene');
+    this.scene.launch('PauseScene', { trial: this.trial });
+  }
+
+  trialStatus() {
+    if (this.trial.tool) {
+      const key = keyLabel(settings.getBindings(TOOL_ACTIONS[0]).find(Boolean));
+      return `HERRAMIENTA [${key}]`;
+    }
+    const ongoing = this.spawnerSystem.alien || this.alienCombat.busy || this.alienCombat.burn ||
+      this.spawnerSystem.getActiveObjects().some(obj => obj.wingObstacle && !obj.collected);
+    return ongoing ? `PRUEBA · NIVEL ${this.trial.level ?? 1}` : 'PRUEBA COMPLETADA';
   }
 
   openRunOverlay(showStats) {
@@ -189,9 +234,19 @@ export class GameScene extends Phaser.Scene {
   }
 
   activateTool(slot) {
-    if (this.isGameOver || this.overlayOpen || !this.scene.isActive()) return;
+    if (this.isGameOver || this.overlayOpen || this.alienCombat.stunned || !this.scene.isActive()) return;
+    const id = this.upgrades.tools[slot]?.id;
+    const escapingWing = id === 'anchor' && Boolean(this.alienCombat.carry);
+    if (this.alienCombat.busy && ROAD_TOOLS.has(id) && !escapingWing) return;
+    if (this.roadTools.airborne && TOOL_HAND_SECONDS[id] && !escapingWing) return;
     const tool = this.upgrades.activate(slot, this.underground);
     if (tool) this.audioManager.playToolActivation(tool);
+    if (tool === 'anchor' && escapingWing) {
+      this.alienCombat.releaseWing();
+      this.audioManager.playAlienCue('release');
+    }
+    if (tool === 'grenade') this.grenade.launch(this.upgrades.tools[slot].level);
+    if (tool === 'hammer' || tool === 'jumpPad') this.roadTools.activate(tool);
     if (tool === 'mask' && this.underground) {
       this.underground.hitLimit = Math.max(this.underground.hitLimit, this.upgrades.tunnelHitLimit);
     }
@@ -311,12 +366,16 @@ export class GameScene extends Phaser.Scene {
 
     let touchingFissure = false;
     for (const obj of activeObjects) {
+      if (obj.type === ALIEN) {
+        obj.render(this.playerState, this.alienCombat.captive === obj);
+        continue;
+      }
       // Render projected sprite
       obj.render(playerX, cameraY);
 
       if (obj.type === SCRAP) {
         if (obj.consumeArrivalSound()) this.audioManager.playPistolCue('arrival');
-        if (obj.intact && !obj.scrapRow.bypassed && obj.reaches(lane)) {
+        if (obj.intact && !obj.scrapRow.bypassed && obj.reaches(lane) && !this.roadTools.aboveTraffic) {
           if (this.upgrades.canPhaseScrap) obj.scrapRow.bypassed = true;
           else if (!this.upgrades.parrying) {
             this.triggerGameOver('scrap');
@@ -349,24 +408,33 @@ export class GameScene extends Phaser.Scene {
         if (obj.consumeCrackSound()) {
           this.audioManager.playRoadCrack((obj.laneIndex - playerX / GAME_CONSTANTS.LANE_WIDTH) * 0.55);
         }
-        touchingFissure ||= obj.touches(playerX);
+        touchingFissure ||= !this.roadTools.aboveTraffic && obj.touches(playerX);
         continue;
       }
 
       // Check collision
-      const hitResult = obj.checkCollision(this.playerState);
+      const hitResult = obj.checkCollision(this.playerState, this.roadTools.aboveTraffic, this.roadTools.airborne);
       if (hitResult.collided) {
-        this.handleCollision(hitResult);
+        if (obj.wingObstacle && this.alienCombat.carry && hitResult.action === 'damage') {
+          this.alienCombat.damage('wing', hitResult.damage ?? ECONOMY.health.car);
+          if (this.isGameOver) return;
+          if (!this.upgrades.parrying) this.audioManager.playAlienCue('slam');
+        } else {
+          this.handleCollision(hitResult);
+        }
       }
     }
     this.chaseSystem.updateFissure(touchingFissure, deltaSeconds, this.upgrades.parrying, this.upgrades.protectedFromFissures);
   }
 
   pistolTarget() {
+    if (this.alienCombat.captive) return this.alienCombat.captive;
     const lane = Math.round(this.playerState.playerX / GAME_CONSTANTS.LANE_WIDTH);
-    let target = null;
+    const alien = this.spawnerSystem.alien;
+    let target = alien?.targetable && alien.laneIndex === lane ? alien : null;
     for (const object of this.spawnerSystem.getActiveObjects()) {
-      if (!object.intact || object.scrapRow.bypassed || object.laneIndex !== lane || object.z > GAME_CONSTANTS.SCRAP_SPAWN_Z ||
+      if (object.type !== SCRAP || !object.intact || object.scrapRow.bypassed ||
+        object.laneIndex !== lane || object.z > GAME_CONSTANTS.SCRAP_SPAWN_Z ||
         object.z < GAME_CONSTANTS.DESPAWN_Z) continue;
       if (!target || object.z < target.z) target = object;
     }
@@ -378,6 +446,10 @@ export class GameScene extends Phaser.Scene {
     const target = this.pistolTarget();
     const damage = target ? this.pistol.damageAt(target.z) : 0;
     if (damage > 0) {
+      if (target.type === ALIEN) {
+        this.alienCombat.hitAlien(target, damage);
+        return;
+      }
       const broken = target.shoot(damage);
       this.audioManager.playPistolCue(broken ? 'collapse' : target.fragile ? 'hit' : 'metal');
     }
@@ -415,6 +487,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   enterUnderground() {
+    this.alienCombat.reset();
+    this.grenade.clear();
+    this.roadTools.clear();
     this.pistol.hide();
     const fallDamage = GAME_CONSTANTS.HOLE_FALL_DAMAGE * this.upgrades.enterUnderground();
     this.audioManager.stopAmbient();
@@ -459,7 +534,10 @@ export class GameScene extends Phaser.Scene {
       time: this.chaseSystem.elapsedTime,
       reason: reason ?? (this.chaseSystem.tentacleCaught || this.chaseSystem.fissureTime > 0 ? 'tentacles' : 'caught'),
       lane: Math.round(this.playerState.playerX / GAME_CONSTANTS.LANE_WIDTH),
-      health: this.chaseSystem.health
+      health: this.chaseSystem.health,
+      weapon: this.pistol.id,
+      golden: this.pistol.golden,
+      trial: this.trial
     });
   }
 

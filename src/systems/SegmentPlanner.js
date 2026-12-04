@@ -142,6 +142,7 @@ export class SegmentPlanner {
         at: options.start,
         shots: 0,
         shootingLead: 0,
+        ...(options.enemy ? { enemy: options.enemy, shootingLead: options.enemyLead } : null),
         ...(fragile ? barricade : null)
       };
       const prior = rows.at(-1) ?? previous;

@@ -30,7 +30,8 @@ export class MenuScene extends Phaser.Scene {
 
     const startMusic = () => this.audio.startMusic('menu');
     this.buttons = [
-      this.createChoice('JUGAR', () => this.scene.start('GameScene')),
+      this.createChoice('JUGAR', () => this.scene.start('GameScene', { trial: null })),
+      this.createChoice('PRUEBAS', () => this.scene.start('TrialScene', {})),
       this.createChoice('AJUSTES', () => {
         this.nav.enabled = false;
         this.scene.pause();

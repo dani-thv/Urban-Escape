@@ -4,7 +4,7 @@ import { barricadeAimSeconds } from './Pistol.js';
 
 const { COLLISION_Z_THRESHOLD, DESPAWN_Z, Z_MIN, GRAVITY, JUMP_VELOCITY } = WORLD;
 const CLEAR = new Set(['clear', 'ammo', 'heal', 'shortcut']);
-const SURFACE = new Set([...CLEAR, 'car', 'jump', 'duck', 'fissure', 'hole', 'metal', 'fragile']);
+const SURFACE = new Set([...CLEAR, 'car', 'jump', 'duck', 'fissure', 'hole', 'metal', 'fragile', 'alien']);
 const TUNNEL = new Set(['clear', 'jump', 'duck', 'wall', 'exit']);
 const JUMP_TIME = 2 * JUMP_VELOCITY / GRAVITY;
 const DUCK_TIME = Math.log(1 - 0.45) / Math.log(WORLD.DUCK_SMOOTHING);
@@ -38,7 +38,9 @@ export function requiredRowGap(previous, next, speed) {
   const destinations = routesFor(next);
   const seconds = Math.max(...routesFor(previous).map(from =>
     Math.min(...destinations.map(to => motionTime(from, to)))));
-  return Math.ceil(trailingDepth(previous) + Math.max(seconds * speed, next.shootingLead ?? 0));
+  const approach = next.enemy ? next.shootingLead + speed * RULES.reactionSeconds : next.shootingLead ?? 0;
+  return Math.ceil(trailingDepth(previous) + (previous.enemy?.recovery ?? 0) * speed +
+    Math.max(seconds * speed, approach));
 }
 
 function rowProblem(row, tunnel, ammo) {
@@ -49,6 +51,8 @@ function rowProblem(row, tunnel, ammo) {
   if (tunnel && cells[1] === 'wall' && !cells.includes('exit')) return 'tentáculo central';
   const routes = routesFor(row);
   if (!routes.length) return 'sin ruta';
+  if (cells.includes('alien') && (cells.filter(cell => cell === 'alien').length !== 1 ||
+      !row.enemy || routes.filter(route => route.action === 'clear').length !== 2)) return 'encuentro sin desvío';
   if (routes.length === 3 && routes[0].action !== 'clear' &&
       routes.every(route => route.action === routes[0].action)) return 'misma maniobra en los tres carriles';
   if (cells.includes('fragile') || cells.includes('metal')) {

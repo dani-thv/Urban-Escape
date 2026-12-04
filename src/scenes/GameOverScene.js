@@ -6,6 +6,7 @@ import { FONT, MENU_TONES, bindResize, createComicButton, drawPanel, MenuNavigat
 import { TentacleCapture, CAPTURE_OPEN_MS, CAPTURE_REVEAL_MS, CAPTURE_RESULTS_MS, CAPTURE_BREATHS, CAPTURE_HEARTBEATS } from '../ui/TentacleCapture.js';
 import { UndergroundCapture, DRAG_SCARE_MS, DRAG_RESULTS_MS } from '../ui/UndergroundCapture.js';
 import { StreetCrash, CRASH_SCARE_MS, CRASH_RESULTS_MS, CRASH_LAMP_OUTAGES } from '../ui/StreetCrash.js';
+import { AlienDeath, ALIEN_DEATHS } from '../ui/AlienDeath.js';
 import { BEST_DISTANCE_KEY } from './MenuScene.js';
 
 export class GameOverScene extends Phaser.Scene {
@@ -14,19 +15,21 @@ export class GameOverScene extends Phaser.Scene {
   }
 
   create(data) {
+    this.trial = data.trial;
     this.leaving = false;
     this.capture = null;
     this.clawsLeft = null;
     const tentacles = data.reason === 'tentacles';
     const dragged = data.reason === 'underground';
     const scrap = data.reason === 'scrap';
-    const resultsDelay = scrap ? CRASH_RESULTS_MS : dragged ? DRAG_RESULTS_MS : tentacles ? CAPTURE_RESULTS_MS : 450;
+    const alienDeath = ALIEN_DEATHS[data.reason];
+    const resultsDelay = alienDeath?.end ?? (scrap ? CRASH_RESULTS_MS : dragged ? DRAG_RESULTS_MS : tentacles ? CAPTURE_RESULTS_MS : 450);
     const distanceMeters = Math.floor(data.distance || 0);
     const timeSeconds = Math.floor(data.time || 0);
 
     // Personal best (stored locally)
     const previousBest = Number(localStorage.getItem(BEST_DISTANCE_KEY) || 0);
-    const isRecord = distanceMeters > previousBest;
+    const isRecord = !this.trial && distanceMeters > previousBest;
     if (isRecord) {
       try { localStorage.setItem(BEST_DISTANCE_KEY, String(distanceMeters)); } catch (e) { /* ignore */ }
     }
@@ -36,7 +39,12 @@ export class GameOverScene extends Phaser.Scene {
     // 1. Dark background
     this.bg = this.add.rectangle(0, 0, 10, 10, MENU_TONES.INK).setOrigin(0);
 
-    if (scrap) {
+    if (alienDeath) {
+      this.capture = new AlienDeath(this, { ...data, screenShake: settings.get('screenShake') });
+      for (const [offset, cue] of alienDeath.cues) {
+        this.time.delayedCall(offset, () => this.audio.playAlienCue(cue));
+      }
+    } else if (scrap) {
       this.capture = new StreetCrash(this, {
         lane: data.lane, flashes: settings.get('flashes'), screenShake: settings.get('screenShake')
       });
@@ -89,7 +97,8 @@ export class GameOverScene extends Phaser.Scene {
 
     // 5. Results card (fades in after the claw grab)
     this.resultsContainer = this.add.container(0, 0).setAlpha(0).setDepth(100);
-    this.createResultsUI(distanceMeters, timeSeconds, isRecord ? distanceMeters : previousBest, isRecord, scrap);
+    const title = alienDeath?.title ?? (scrap ? 'CHOCASTE CON LA CHATARRA' : 'LNX TE ATRAPÓ');
+    this.createResultsUI(distanceMeters, timeSeconds, isRecord ? distanceMeters : previousBest, isRecord, title);
 
     this.time.delayedCall(resultsDelay, () => {
       this.tweens.add({ targets: this.resultsContainer, alpha: 1, duration: 400, ease: 'Cubic.easeOut' });
@@ -144,7 +153,7 @@ export class GameOverScene extends Phaser.Scene {
     this.resultsContainer.setPosition(cx, cy).setScale(s);
   }
 
-  createResultsUI(distance, time, best, isRecord, scrap) {
+  createResultsUI(distance, time, best, isRecord, reasonTitle) {
     const card = this.add.graphics();
     drawPanel(card, 0, 0, 480, 504);
 
@@ -159,8 +168,8 @@ export class GameOverScene extends Phaser.Scene {
       if (pixel === '#') skull.fillRect(x * 5 - 30, y * 5 - 220, 5, 5);
     }));
 
-    const title = this.add.text(0, -132, scrap ? 'CHOCASTE CON LA CHATARRA' : 'LNX TE ATRAPÓ', {
-      fontFamily: FONT, fontSize: scrap ? '26px' : '32px', fontStyle: 'bold', color: MENU_TONES.STR.IVORY
+    const title = this.add.text(0, -132, reasonTitle, {
+      fontFamily: FONT, fontSize: reasonTitle.length > 17 ? '26px' : '32px', fontStyle: 'bold', color: MENU_TONES.STR.IVORY
     }).setOrigin(0.5);
 
     const distLabel = this.add.text(0, -75, 'DISTANCIA RECORRIDA', {
@@ -172,13 +181,15 @@ export class GameOverScene extends Phaser.Scene {
     const timeVal = this.add.text(0, 20, `Tiempo   ${time} s`, {
       fontFamily: FONT, fontSize: '16px', color: MENU_TONES.STR.MUTED
     }).setOrigin(0.5);
-    const bestVal = this.add.text(0, 53, isRecord ? 'NUEVO RÉCORD' : `Récord   ${best} m`, {
+    const recordLabel = this.trial ? 'MODO PRUEBAS' : isRecord ? 'NUEVO RÉCORD' : `Récord   ${best} m`;
+    const bestVal = this.add.text(0, 53, recordLabel, {
       fontFamily: FONT, fontSize: '16px',
       color: isRecord ? MENU_TONES.STR.AMBER : MENU_TONES.STR.MUTED
     }).setOrigin(0.5);
 
     this.restartBtn = createComicButton(this, 0, 124, 'REINTENTAR [R]', null, () => this.restartGame(), { width: 336, height: 46, fontSize: 16 });
-    this.menuBtn = createComicButton(this, 0, 184, 'MENÚ PRINCIPAL [ESC]', null, () => this.gotoMenu(), { width: 336, height: 46, fontSize: 16 });
+    const menuLabel = this.trial ? 'VOLVER A PRUEBAS [ESC]' : 'MENÚ PRINCIPAL [ESC]';
+    this.menuBtn = createComicButton(this, 0, 184, menuLabel, null, () => this.gotoMenu(), { width: 336, height: 46, fontSize: 16 });
     this.resultsContainer.add([card, skull, title, distLabel, distVal, timeVal, bestVal, this.restartBtn, this.menuBtn]);
   }
 
@@ -186,13 +197,14 @@ export class GameOverScene extends Phaser.Scene {
     if (this.leaving) return;
     this.leaving = true;
     this.audio.playUiMove();
-    this.scene.start('GameScene');
+    this.scene.start('GameScene', { trial: this.trial });
   }
 
   gotoMenu() {
     if (this.leaving) return;
     this.leaving = true;
     this.audio.playUiMove();
-    this.scene.start('MenuScene');
+    if (this.trial) this.scene.start('TrialScene', this.trial);
+    else this.scene.start('MenuScene');
   }
 }

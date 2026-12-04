@@ -15,9 +15,11 @@ export class HUDScene extends Phaser.Scene {
   create(data) {
     this.chaseSystem = data.chaseSystem;
     this.getUnderground = data.getUnderground;
+    this.alienCombat = data.alienCombat;
+    this.trialStatus = data.trialStatus;
     this.showPistolTip = data.showPistolTip;
     this.pistolView = new PistolView(this, data.pistol);
-    this.toolHud = new ToolHud(this, data.upgrades, data.activateTool);
+    this.toolHud = new ToolHud(this, data.upgrades, data.activateTool, data.player, data.showAirEmote);
     this.player = data.player;
     this.textTimer = 0;
 
@@ -26,6 +28,12 @@ export class HUDScene extends Phaser.Scene {
 
     // 1. Red Danger Vignette at screen borders
     this.vignette = this.add.graphics().setDepth(10);
+    this.damageVignette = this.add.graphics().setDepth(18).setVisible(false);
+    this.damageAge = Infinity;
+    this.damageStrength = 0;
+    this.damageColor = 0x9c3635;
+    this.lastHealth = this.chaseSystem.health;
+    this.lastTunnelHits = 0;
 
     // 2. Monster Claws Preview Overlay (alpha proportional when distance < 40)
     this.clawWarningLeft = this.add.image(0, 0, ASSET_KEYS.SHEETS.CLAWS, 0).setDepth(15).setAlpha(0);
@@ -176,6 +184,46 @@ export class HUDScene extends Phaser.Scene {
     }
   }
 
+  updateDamageFeedback(delta, health, underground) {
+    const hits = underground?.hits ?? 0;
+    const loss = this.lastHealth - health;
+    const hit = loss > 3 || hits > this.lastTunnelHits;
+    this.lastHealth = health;
+    this.lastTunnelHits = hits;
+    this.damageAge += delta;
+    if (hit || (loss > 0 && this.damageAge > 540)) {
+      this.damageAge = 0;
+      this.damageStrength = hit ? Math.min(1, 0.68 + loss * 0.011) : 0.48;
+      this.damageColor = this.alienCombat.burn ? 0xc36339 : 0x9c3635;
+      if (hit) this.dripAge = 0;
+    }
+    if (this.damageAge >= 410) {
+      if (this.damageVignette.visible) {
+        this.damageVignette.clear().setVisible(false);
+        this.healthIcon.clearTint();
+      }
+      return;
+    }
+
+    const strength = (1 - this.damageAge / 410) ** 2 * this.damageStrength;
+    const flashes = settings.get('flashes');
+    if (flashes && this.damageAge < 180) this.healthIcon.setTint(0xff7970);
+    else this.healthIcon.clearTint();
+    const { w, h } = this.vignetteSize;
+    const step = Math.max(3, Math.round(h / 110));
+    const g = this.damageVignette;
+    g.clear().setVisible(true);
+    for (let band = 0; band < 8; band++) {
+      const edge = band * step;
+      const alpha = strength * (1 - band / 8) * (flashes ? 0.77 : 0.32);
+      g.fillStyle(this.damageColor, alpha);
+      g.fillRect(0, edge, w, step);
+      g.fillRect(0, h - edge - step, w, step);
+      g.fillRect(edge, edge + step, step, h - (edge + step) * 2);
+      g.fillRect(w - edge - step, edge + step, step, h - (edge + step) * 2);
+    }
+  }
+
   update(time, delta) {
     const { width, height } = this.scale;
     this.toolHud.update(width, height, delta);
@@ -189,6 +237,7 @@ export class HUDScene extends Phaser.Scene {
     const healthRatio = chase.getHealthRatio();
     const health = chase.health;
     const panic = underground ? (underground.hits ? 0.72 : 0) : Math.min(1, chase.fissureTime * 2);
+    this.updateDamageFeedback(delta, health, underground);
     this.updateHeart(delta, healthRatio, panic);
     const healthWidth = Math.round(Math.max(0, 196 * healthRatio));
     const healthColor = health > 50 ? 0x777766 : (health > 25 ? 0x9c764e : 0x823c38);
@@ -222,6 +271,16 @@ export class HUDScene extends Phaser.Scene {
     // setText is a no-op when the string is unchanged, so these are cheap
     if (underground) {
       this.monsterText.setText(`GOLPES  ${underground.hits}/${underground.hitLimit}`);
+    } else if (this.alienCombat.captive) {
+      this.monsterText.setText('DISPARA PARA SALIR');
+    } else if (this.alienCombat.carry) {
+      this.monsterText.setText('TE ESTÁ ARRASTRANDO');
+    } else if (this.alienCombat.stunned) {
+      this.monsterText.setText('ATURDIDO');
+    } else if (this.alienCombat.burn) {
+      this.monsterText.setText('QUEMADURA');
+    } else if (this.trialStatus) {
+      this.monsterText.setText(this.trialStatus());
     } else if (panic > 0) {
       this.monsterText.setText('SAL DEL CARRIL');
     } else if (monsterDist < 30) {
@@ -236,7 +295,8 @@ export class HUDScene extends Phaser.Scene {
     this.textTimer -= delta;
     if (this.textTimer <= 0) {
       this.textTimer = TEXT_REFRESH_MS;
-      this.speedText.setText(`${Math.round((underground?.speed ?? chase.playerSpeed) / 5) * 5} KM/H`);
+      const roadSpeed = this.alienCombat.captive ? 0 : chase.playerSpeed;
+      this.speedText.setText(`${Math.round((underground?.speed ?? roadSpeed) / 5) * 5} KM/H`);
       this.distanceText.setText(`${Math.floor(chase.totalDistanceMeters)} m`);
 
       if (settings.get('showFps')) {

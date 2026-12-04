@@ -9,7 +9,8 @@ export class PauseScene extends Phaser.Scene {
     super('PauseScene');
   }
 
-  create() {
+  create({ trial = null } = {}) {
+    this.trial = trial;
     this.scene.bringToTop();
     this.audio = new AudioManager(this);
 
@@ -21,8 +22,9 @@ export class PauseScene extends Phaser.Scene {
       createComicButton(this, 0, 0, 'REANUDAR', null, () => this.resumeGame()),
       createComicButton(this, 0, 0, 'AJUSTES', null, () => this.openOverlay('SettingsScene')),
       createComicButton(this, 0, 0, 'CONTROLES', null, () => this.openOverlay('ControlsScene')),
-      createComicButton(this, 0, 0, 'REINICIAR CARRERA', null, () => this.restartGame()),
-      createComicButton(this, 0, 0, 'MENÚ PRINCIPAL', null, () => this.gotoMenu(), { textColor: '#FFFFFF' })
+      createComicButton(this, 0, 0, trial ? 'REPETIR PRUEBA' : 'REINICIAR CARRERA', null, () => this.restartGame()),
+      createComicButton(this, 0, 0, trial ? 'VOLVER A PRUEBAS' : 'MENÚ PRINCIPAL', null,
+        () => this.gotoMenu(), { textColor: '#FFFFFF' })
     ];
 
     const pauseKeys = settings.getBindings('pause').filter(Boolean).map(keyLabel).join(' / ');
@@ -78,13 +80,14 @@ export class PauseScene extends Phaser.Scene {
   restartGame() {
     this.audio.playUiMove();
     this.scene.stop('HUDScene');
-    this.scene.start('GameScene'); // Restarts the paused GameScene and stops this one
+    this.scene.start('GameScene', { trial: this.trial }); // Restarts the paused GameScene
   }
 
   gotoMenu() {
     this.audio.playUiMove();
     this.scene.stop('HUDScene');
     this.scene.stop('GameScene');
-    this.scene.start('MenuScene');
+    if (this.trial) this.scene.start('TrialScene', this.trial);
+    else this.scene.start('MenuScene');
   }
 }

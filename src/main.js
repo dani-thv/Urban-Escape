@@ -10,6 +10,7 @@ import { PauseScene } from './scenes/PauseScene.js';
 import { SettingsScene } from './scenes/SettingsScene.js';
 import { ControlsScene } from './scenes/ControlsScene.js';
 import { RunOverlay } from './scenes/RunOverlay.js';
+import { TrialScene } from './scenes/TrialScene.js';
 
 const config = {
   type: Phaser.AUTO,
@@ -43,6 +44,7 @@ const config = {
     BootScene,
     PreloadScene,
     MenuScene,
+    TrialScene,
     GameScene,
     HUDScene,
     GameOverScene,
