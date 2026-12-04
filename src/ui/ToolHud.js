@@ -3,6 +3,7 @@ import { TOOL_CARDS } from '../systems/RunUpgrades.js';
 import { FONT, MENU_TONES } from './UiKit.js';
 import { drawUpgradeIcon } from './UpgradeArt.js';
 import { MaskView } from './MaskView.js';
+import { ConsumableView } from './ConsumableView.js';
 
 const SLOT = 41;
 
@@ -11,6 +12,7 @@ export class ToolHud {
     this.upgrades = upgrades;
     this.effects = scene.add.graphics().setDepth(9);
     this.maskView = new MaskView(scene);
+    this.consumables = new ConsumableView(scene);
     this.panel = scene.add.graphics().setDepth(25);
     const style = { fontFamily: FONT, fontSize: '11px', color: MENU_TONES.STR.IVORY };
     this.slots = TOOL_ACTIONS.map((action, i) => {
@@ -39,6 +41,7 @@ export class ToolHud {
     this.tint += ((sande ? 1 : 0) - this.tint) * intensity;
     this.effects.clear();
     this.maskView.update(w, h, delta, mask);
+    this.consumables.update(w, h, this.upgrades);
     if (this.tint > 0.006) {
       this.effects.fillStyle(0x487b52, this.tint * 0.22).fillRect(0, 0, w, h);
     }

@@ -215,7 +215,8 @@ export class RunOverlay extends Phaser.Scene {
         case 'ArrowDown': if (this.portrait) this.select((this.selection + 1) % 3); break;
         case 'ArrowLeft': case 'KeyA': this.select((this.selection + 2) % 3); break;
         case 'ArrowRight': case 'KeyD': this.select((this.selection + 1) % 3); break;
-        case 'Enter': case 'NumpadEnter': case 'Space': this.choose(this.selection); break;
+        case 'Enter': case 'NumpadEnter': case 'KeyJ': this.choose(this.selection); break;
+        case 'Space': break;
         case 'KeyR': this.reroll(); break;
         case 'Tab': break;
         default: return;

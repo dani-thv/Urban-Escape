@@ -704,9 +704,34 @@ export class AudioManager {
     if (id === 'sande') {
       this.playImpactTone(shared.sfxBus, time, 430, 116, 0.27, 0.12);
       this.playImpactTone(shared.sfxBus, time + 0.08, 310, 59, 0.34, 0.10);
-    } else {
+    } else if (id === 'mask') {
       this.playImpactTone(shared.sfxBus, time, 510, 190, 0.12, 0.09);
+    } else if (id === 'injection') {
+      this.playImpactTone(shared.sfxBus, time + 0.11, 980, 310, 0.08, 0.11);
+      this.playToolNoise(time + 0.17, 690, 82, 0.29, 0.22);
+      this.playImpactTone(shared.sfxBus, time + 0.23, 140, 52, 0.38, 0.16);
+    } else if (id === 'nail') {
+      for (const [offset, pitch] of [[0.16, 980], [0.31, 820], [0.46, 1020]]) {
+        this.playToolNoise(time + offset, pitch, 178, 0.10, 0.20);
+      }
+      this.playImpactTone(shared.sfxBus, time + 0.60, 165, 80, 0.14, 0.10);
     }
+  }
+
+  playToolNoise(time, from, to, length, volume) {
+    if (!shared.noiseBuffer) return;
+    const noise = shared.ctx.createBufferSource();
+    noise.buffer = shared.noiseBuffer;
+    this.playImpactTone(shared.sfxBus, time, from, to, length, volume, noise);
+  }
+
+  playNailRecovery() {
+    const ctx = shared.ctx;
+    if (!ctx) return;
+    const time = ctx.currentTime;
+    this.playImpactTone(shared.sfxBus, time, 151, 57, 0.44, 0.15);
+    this.playToolNoise(time + 0.09, 580, 120, 0.38, 0.19);
+    this.playToolNoise(time + 0.38, 390, 93, 0.31, 0.12);
   }
 
   playMaskedBreath() {

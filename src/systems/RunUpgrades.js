@@ -18,6 +18,19 @@ export const TOOL_CARDS = {
       'Actívala para aguantar hasta el tercer golpe en el pozo'
     ],
     duration: [15, 15, 19, 19], cooldown: [25, 25, 25, 25]
+  },
+  injection: {
+    name: 'Inyección alienígena',
+    details: ['Parry de 1 s. Cuesta 12 HP', 'Enfriamiento de 22 s', 'La inyección cuesta 7 HP'],
+    duration: [1, 1, 1], cooldown: [30, 22, 22], healthCost: [12, 12, 7]
+  },
+  nail: {
+    name: 'Uña arrancada del barro',
+    details: [
+      '2 s: frena menos en las fisuras y evita el agarre',
+      'Enfriamiento de 19 s', '+1 s de protección en fisuras'
+    ],
+    duration: [2, 2, 3], cooldown: [26, 19, 19]
   }
 };
 
@@ -29,8 +42,10 @@ const SUPPLIES = {
 
 export const OFFER_SECONDS = 10;
 export const OFFER_REROLLS = 3;
+const OFFER_INTERVAL_SECONDS = 15;
 export const MASK_EQUIP_SECONDS = 0.66;
 export const MASK_BREATH_SECONDS = 2.25;
+export const NAIL_RECOVERY_SECONDS = 0.86;
 
 export class RunUpgrades {
   constructor(pistol, chase) {
@@ -38,12 +53,15 @@ export class RunUpgrades {
     this.chase = chase;
     this.levels = { ammo: 0, cadence: 0, stride: 0, armor: 0 };
     this.tools = Array(5).fill(null);
-    this.nextOffer = 150;
+    this.nextOffer = OFFER_INTERVAL_SECONDS;
     this.offer = null;
+    this.nailRecovery = 0;
   }
 
   get streetSpeed() { return 1 + this.levels.stride * 0.04; }
   get timeScale() { return this.activeTool('sande') ? 0.4 : 1; }
+  get parrying() { return Boolean(this.activeTool('injection')); }
+  get protectedFromFissures() { return Boolean(this.activeTool('nail')); }
   get tunnelHitLimit() { return (this.activeTool('mask')?.level ?? 0) >= 4 ? 3 : 2; }
   get tunnelSpeed() {
     const mask = this.activeTool('mask');
@@ -54,10 +72,10 @@ export class RunUpgrades {
     return this.tools.find(tool => tool?.id === id && tool.active > 0);
   }
 
-  startOffer(distance) {
-    if (this.offer || distance < this.nextOffer) return false;
-    const first = this.nextOffer === 150;
-    do { this.nextOffer += 300; } while (this.nextOffer <= distance);
+  startOffer(elapsedSeconds) {
+    if (this.offer || elapsedSeconds < this.nextOffer) return false;
+    const first = this.nextOffer === OFFER_INTERVAL_SECONDS;
+    this.nextOffer = elapsedSeconds + OFFER_INTERVAL_SECONDS;
     this.offer = { cards: this.draw(first ? 'sande' : null), rerolls: OFFER_REROLLS };
     return true;
   }
@@ -129,8 +147,12 @@ export class RunUpgrades {
   activate(index, underground) {
     const tool = this.tools[index];
     if (!tool || tool.active > 0 || tool.cooldown > 0) return;
-    if (underground && (tool.id === 'sande' || underground.mode !== 'run')) return;
-    tool.active = TOOL_CARDS[tool.id].duration[tool.level - 1];
+    if (underground && (tool.id === 'sande' || (underground.mode !== 'run' && tool.id !== 'injection'))) return;
+    const card = TOOL_CARDS[tool.id];
+    const cost = card.healthCost?.[tool.level - 1] ?? 0;
+    if (this.chase.health <= cost) return;
+    this.chase.health -= cost;
+    tool.active = card.duration[tool.level - 1];
     tool.activation = tool.active;
     return tool.id;
   }
@@ -147,14 +169,23 @@ export class RunUpgrades {
   }
 
   update(delta) {
+    this.nailRecovery = Math.max(0, this.nailRecovery - delta);
+    let nailEnded = false;
     for (const tool of this.tools) {
       if (!tool) continue;
       if (tool.active > 0) {
         tool.active -= delta;
-        if (tool.active <= 0) this.end(tool);
+        if (tool.active <= 0) {
+          this.end(tool);
+          if (tool.id === 'nail') {
+            this.nailRecovery = NAIL_RECOVERY_SECONDS;
+            nailEnded = true;
+          }
+        }
       } else {
         tool.cooldown = Math.max(0, tool.cooldown - delta);
       }
     }
+    return nailEnded;
   }
 }

@@ -50,7 +50,7 @@ export class UndergroundRun {
     this.audio.playFallCry();
   }
 
-  update(delta, actions, speedMultiplier = 1) {
+  update(delta, actions, speedMultiplier = 1, parrying = false) {
     this.age += delta;
     this.hitAge += delta;
     if (this.mode === 'fall' && !this.landed && this.age >= LAND_AT) {
@@ -66,13 +66,13 @@ export class UndergroundRun {
       this.audio.startMusic('underground');
     }
 
-    if (this.mode === 'run') this.advance(delta, actions, speedMultiplier);
+    if (this.mode === 'run') this.advance(delta, actions, speedMultiplier, parrying);
     if (this.mode === 'climb' && this.age >= 1.38) return 'surface';
     this.render();
     return this.hitWall || this.hits >= this.hitLimit ? 'caught' : null;
   }
 
-  advance(delta, actions, speedMultiplier) {
+  advance(delta, actions, speedMultiplier, parrying) {
     const speed = SPEED * speedMultiplier * (this.hitAge < 0.45 ? 0.66 : 1);
     this.speed = speed;
     this.player.update(delta, speed, actions);
@@ -83,7 +83,7 @@ export class UndergroundRun {
       const sameLane = Math.abs(this.player.playerX / WORLD.LANE_WIDTH - obstacle.lane) < 0.41;
       const dodged = obstacle.type === 'jump' ? this.player.jumpHeight > 66 :
         obstacle.type === 'duck' && this.player.duckFactor > 0.45;
-      if (sameLane && !dodged) {
+      if (sameLane && !dodged && !parrying) {
         this.hits++;
         this.hitAge = 0;
         this.audio.playSlimeImpact();
@@ -96,6 +96,10 @@ export class UndergroundRun {
       this.speed = 0;
       const lane = this.player.playerX / WORLD.LANE_WIDTH;
       if (Math.abs(lane - this.exitLane) >= 0.46) {
+        if (parrying) {
+          this.distance = EXIT - WORLD.COLLISION_Z_THRESHOLD;
+          return;
+        }
         this.hitWall = true;
         this.audio.playHit();
         return;

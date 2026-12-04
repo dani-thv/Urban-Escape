@@ -14,13 +14,14 @@ export class ChaseSystem {
     this.monsterDistance = GAME_CONSTANTS.MAX_MONSTER_DISTANCE;
     this.shortcutTimer = 0;
     this.fissureTime = 0;
+    this.fissureExposure = 0;
     this.tentacleCaught = false;
     this.playerSpeed = GAME_CONSTANTS.BASE_SPEED;
     this.monsterSpeed = GAME_CONSTANTS.BASE_SPEED * 0.93;
     this.baseSpeed = GAME_CONSTANTS.BASE_SPEED;
   }
 
-  update(deltaSeconds, movementMultiplier = 1, playSeconds = deltaSeconds) {
+  update(deltaSeconds, movementMultiplier = 1, playSeconds = deltaSeconds, protectedFromFissures = false) {
     this.elapsedTime += playSeconds;
 
     if (this.shortcutTimer > 0) {
@@ -37,7 +38,7 @@ export class ChaseSystem {
     const shortcutMultiplier = this.shortcutTimer > 0 ? 1.30 : 1.0;
 
     // 2. Player effective speed
-    const drag = this.fissureTime > 0 ? GAME_CONSTANTS.FISSURE_SPEED_MULTIPLIER : 1;
+    const drag = this.fissureTime > 0 ? (protectedFromFissures ? 0.76 : GAME_CONSTANTS.FISSURE_SPEED_MULTIPLIER) : 1;
     this.playerSpeed = this.baseSpeed * (0.55 + 0.45 * healthRatio) * shortcutMultiplier * drag * movementMultiplier;
 
     // 3. Monster speed
@@ -55,14 +56,19 @@ export class ChaseSystem {
     this.totalDistanceMeters += (this.playerSpeed * deltaSeconds * 0.05);
   }
 
-  updateFissure(touching, delta) {
+  updateFissure(touching, delta, parrying = false, protectedFromFissures = false) {
     if (!touching) {
       this.fissureTime = 0;
+      this.fissureExposure = 0;
       return;
     }
     this.fissureTime += delta;
-    this.health = Math.max(0, this.health - GAME_CONSTANTS.FISSURE_DAMAGE_PER_SECOND * delta * this.damageMultiplier);
-    this.tentacleCaught = this.health <= 0 || this.fissureTime >= GAME_CONSTANTS.FISSURE_GRAB_TIME;
+    this.fissureExposure = (parrying || protectedFromFissures) ? 0 : this.fissureExposure + delta;
+    if (!parrying && this.health > 0) {
+      const minimum = protectedFromFissures ? Math.min(1, this.health) : 0;
+      this.health = Math.max(minimum, this.health - GAME_CONSTANTS.FISSURE_DAMAGE_PER_SECOND * delta * this.damageMultiplier);
+    }
+    this.tentacleCaught = this.health <= 0 || this.fissureExposure >= GAME_CONSTANTS.FISSURE_GRAB_TIME;
   }
 
   takeDamage(amount = GAME_CONSTANTS.OBSTACLE_DAMAGE, distancePenalty = 15) {

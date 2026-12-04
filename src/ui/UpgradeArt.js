@@ -1,6 +1,11 @@
 const ICONS = {
   sande: ['..aaa..', '.asasa.', 'aasasaa', '.asasa.', '..sas..', '.asasa.', '..aaa..'],
   mask: ['.aaaaa.', 'as...sa', 'asaaasa', 'as.s.sa', '.asasa.', '..aaa..', '..s.s..'],
+  injection: ['......c....', '.....cc....', '....asa....', '...amca....', '..ammsa....',
+    '.ammsa.....', '.assa......', '..sa.......', '.c.........'],
+  nail: ['.....ssss......', '....smaams.....', '...smaaaaams...', '..smaacaaamms..',
+    '.smaacaammmsms.', 'smsmaammmsmmms.', 'smmmmsmsmmmmsg.', '.gmsmmmmmmmsg..',
+    '..ggsgggggg....', '....ggggg......'],
   ammo: ['.a.a.a.', '.a.a.a.', '.s.s.s.', '.s.s.s.', '.s.s.s.', 'aaaaaaa', 'sssssss'],
   cadence: ['...a...', '..a....', '.aaaa..', '..aa...', '..a....', '.a.....', 's......'],
   stride: ['...aa..', '...as..', '..aas..', '..ass..', '.aassaa', '.aaaaaa', '.ssssss'],
@@ -15,16 +20,22 @@ const ICONS = {
   ]
 };
 
+const TOOL_PALETTES = {
+  nail: { a: 0xbf8b66, c: 0xdfb08c, m: 0x915b3f, s: 0x67402c, g: 0xa57b39 },
+  injection: { a: 0x888778, c: 0xc4afa3, m: 0xa45551, s: 0x482e32 }
+};
+
 export function drawUpgradeIcon(g, id, centerX, centerY, size, alpha = 1) {
   const pixels = ICONS[id];
   const accent = id === 'sande' ? 0x8bae8c : id === 'heal' ? 0xbe806b : 0xc3a376;
+  const palette = TOOL_PALETTES[id];
   const left = Math.round(centerX - pixels[0].length * size / 2);
   const top = Math.round(centerY - pixels.length * size / 2);
   pixels.forEach((row, y) => {
     for (let x = 0; x < row.length; x++) {
       const pixel = row[x];
       if (pixel === '.') continue;
-      g.fillStyle(pixel === 'a' ? accent : 0x5d5348, alpha);
+      g.fillStyle(palette?.[pixel] ?? (pixel === 'a' ? accent : 0x5d5348), alpha);
       g.fillRect(left + x * size, top + y * size, size, size);
     }
   });
