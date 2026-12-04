@@ -49,5 +49,5 @@
 
   <!-- Título -->
   <text x="480" y="114" text-anchor="middle" font-family="Consolas, 'Courier New', monospace" font-size="68" font-weight="bold" letter-spacing="8" fill="#f3eadb">ESCAPE LNX</text>
-  <text x="480" y="150" text-anchor="middle" font-family="Consolas, 'Courier New', monospace" font-size="18" letter-spacing="4" fill="#e48063">CORRE · ESQUIVA · SOBREVIVE AL HOMÚNCULO</text>
+  <text x="480" y="150" text-anchor="middle" font-family="Consolas, 'Courier New', monospace" font-size="18" letter-spacing="4" fill="#e48063">CORRE · ESQUIVA · SOBREVIVE A LNX</text>
 </svg>

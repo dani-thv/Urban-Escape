@@ -32,6 +32,24 @@
 
 ---
 
+## Galería de capturas
+
+<div align="center">
+
+| Menú Principal | Carrera en la calle |
+| :---: | :---: |
+| <img src="docs/screenshots/menu-principal.png" alt="Menú Principal" width="420" /> | <img src="docs/screenshots/carrera-calle.png" alt="Carrera en la calle" width="420" /> |
+| *Pantalla de inicio y acceso a modos* | *Persecución en 3 carriles con HUD* |
+
+| Almanaque | Logros |
+| :---: | :---: |
+| <img src="docs/screenshots/almanaque.png" alt="Almanaque" width="420" /> | <img src="docs/screenshots/logros.png" alt="Logros" width="420" /> |
+| *Registro de criaturas y obstáculos* | *45 logros desbloqueables* |
+
+</div>
+
+---
+
 ## Cómo se juega (Controles)
 
 Los controles son personalizables desde **Ajustes → Controles** (con 2 ranuras por acción y soporte para **Gamepad**).
