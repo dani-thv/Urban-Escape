@@ -15,6 +15,7 @@ export class HUDScene extends Phaser.Scene {
   create(data) {
     this.chaseSystem = data.chaseSystem;
     this.getUnderground = data.getUnderground;
+    this.boss = data.boss;
     this.alienCombat = data.alienCombat;
     this.trialStatus = data.trialStatus;
     this.showPistolTip = data.showPistolTip;
@@ -227,7 +228,7 @@ export class HUDScene extends Phaser.Scene {
   update(time, delta) {
     const { width, height } = this.scale;
     this.toolHud.update(width, height, delta);
-    this.pistolView.update(width, height, Boolean(this.getUnderground()), this.showPistolTip(), this.toolHud.tint, this.player);
+    this.pistolView.update(width, height, Boolean(this.getUnderground()) || this.boss?.cinematic, this.showPistolTip(), this.toolHud.tint, this.player);
     if (!this.chaseSystem) return;
     const chase = this.chaseSystem;
     const underground = this.getUnderground?.();
@@ -254,9 +255,20 @@ export class HUDScene extends Phaser.Scene {
 
     // 2. Monster Distance Bar
     const monsterDist = chase.monsterDistance;
-    const remaining = underground ? 1 - underground.hits / underground.hitLimit : 1 - chase.getMonsterDangerRatio();
+    const boss = this.boss?.active ? this.boss : null;
+    const showBar = !boss || Boolean(boss.label);
+    this.monsterIcon.setVisible(!boss);
+    this.monsterBarBg.setVisible(showBar);
+    this.monsterBarFill.setVisible(showBar);
+    this.monsterText.setVisible(showBar);
+    if (this.wasBossBar !== Boolean(boss)) {
+      this.wasBossBar = Boolean(boss);
+      this.monsterText.setFontSize(boss ? 11 : 12);
+    }
+    const remaining = boss ? boss.hp / boss.phase.hp :
+      underground ? 1 - underground.hits / underground.hitLimit : 1 - chase.getMonsterDangerRatio();
     const dangerWidth = Math.round(Math.max(0, 186 * remaining));
-    const monsterColor = underground ? (underground.hits ? 0x823c38 : 0x9c764e) :
+    const monsterColor = boss ? 0x823c38 : underground ? (underground.hits ? 0x823c38 : 0x9c764e) :
       (monsterDist < 40 ? 0x823c38 : (monsterDist < 70 ? 0x9c764e : 0x777766));
     if (dangerWidth !== this.cache.danger || monsterColor !== this.cache.monsterColor) {
       this.cache.danger = dangerWidth;
@@ -269,7 +281,9 @@ export class HUDScene extends Phaser.Scene {
     }
 
     // setText is a no-op when the string is unchanged, so these are cheap
-    if (underground) {
+    if (boss) {
+      this.monsterText.setText(boss.label);
+    } else if (underground) {
       this.monsterText.setText(`GOLPES  ${underground.hits}/${underground.hitLimit}`);
     } else if (this.alienCombat.captive) {
       this.monsterText.setText('DISPARA PARA SALIR');
@@ -308,7 +322,7 @@ export class HUDScene extends Phaser.Scene {
     }
 
     // 4. Claws Warning & Red Vignette when monsterDistance < 40
-    if (!underground && monsterDist < 40) {
+    if (!boss && !underground && monsterDist < 40) {
       const alpha = (40 - monsterDist) / 40;
       this.clawWarningLeft.setAlpha(alpha);
       this.clawWarningRight.setAlpha(alpha);

@@ -116,7 +116,7 @@ export class ChaseSystem {
   }
 
   isCaught() {
-    return this.tentacleCaught || this.health <= 0 || this.monsterDistance <= 0;
+    return this.tentacleCaught || this.health <= 0 || (this.pursuit && this.monsterDistance <= 0);
   }
 
   getHealthRatio() {

@@ -7,6 +7,7 @@ import { TentacleCapture, CAPTURE_OPEN_MS, CAPTURE_REVEAL_MS, CAPTURE_RESULTS_MS
 import { UndergroundCapture, DRAG_SCARE_MS, DRAG_RESULTS_MS } from '../ui/UndergroundCapture.js';
 import { StreetCrash, CRASH_SCARE_MS, CRASH_RESULTS_MS, CRASH_LAMP_OUTAGES } from '../ui/StreetCrash.js';
 import { AlienDeath, ALIEN_DEATHS } from '../ui/AlienDeath.js';
+import { HomunculusDeath, HOMUNCULUS_DEATHS } from '../ui/HomunculusDeath.js';
 import { BEST_DISTANCE_KEY } from './MenuScene.js';
 
 export class GameOverScene extends Phaser.Scene {
@@ -22,8 +23,10 @@ export class GameOverScene extends Phaser.Scene {
     const tentacles = data.reason === 'tentacles';
     const dragged = data.reason === 'underground';
     const scrap = data.reason === 'scrap';
+    const homunculus = HOMUNCULUS_DEATHS[data.reason];
     const alienDeath = ALIEN_DEATHS[data.reason];
-    const resultsDelay = alienDeath?.end ?? (scrap ? CRASH_RESULTS_MS : dragged ? DRAG_RESULTS_MS : tentacles ? CAPTURE_RESULTS_MS : 450);
+    const resultsDelay = homunculus?.duration ?? alienDeath?.end ??
+      (scrap ? CRASH_RESULTS_MS : dragged ? DRAG_RESULTS_MS : tentacles ? CAPTURE_RESULTS_MS : 450);
     const distanceMeters = Math.floor(data.distance || 0);
     const timeSeconds = Math.floor(data.time || 0);
 
@@ -39,7 +42,9 @@ export class GameOverScene extends Phaser.Scene {
     // 1. Dark background
     this.bg = this.add.rectangle(0, 0, 10, 10, MENU_TONES.INK).setOrigin(0);
 
-    if (alienDeath) {
+    if (homunculus) {
+      this.capture = new HomunculusDeath(this, data.reason === 'homunculus-acid', settings.get('screenShake'));
+    } else if (alienDeath) {
       this.capture = new AlienDeath(this, { ...data, screenShake: settings.get('screenShake') });
       for (const [offset, cue] of alienDeath.cues) {
         this.time.delayedCall(offset, () => this.audio.playAlienCue(cue));
@@ -93,11 +98,12 @@ export class GameOverScene extends Phaser.Scene {
     }
 
     this.redFlash = this.add.rectangle(0, 0, 10, 10, 0x63352b, 0).setOrigin(0).setDepth(56);
-    if (!this.capture) this.playCaptureImpact();
+    if (!this.capture && !homunculus) this.playCaptureImpact();
 
     // 5. Results card (fades in after the claw grab)
     this.resultsContainer = this.add.container(0, 0).setAlpha(0).setDepth(100);
-    const title = alienDeath?.title ?? (scrap ? 'CHOCASTE CON LA CHATARRA' : 'LNX TE ATRAPÓ');
+    const title = homunculus?.title ?? alienDeath?.title ??
+      (scrap ? 'CHOCASTE CON LA CHATARRA' : 'LNX TE ATRAPÓ');
     this.createResultsUI(distanceMeters, timeSeconds, isRecord ? distanceMeters : previousBest, isRecord, title);
 
     this.time.delayedCall(resultsDelay, () => {

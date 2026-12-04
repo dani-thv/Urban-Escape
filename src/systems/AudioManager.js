@@ -106,7 +106,8 @@ export class AudioManager {
 
     const running = theme === 'run';
     const underground = theme === 'underground';
-    const seconds = underground ? 0.27 : running ? 0.135 : 0.23;
+    const boss = theme === 'boss';
+    const seconds = boss ? 0.31 : underground ? 0.27 : running ? 0.135 : 0.23;
     const score = ctx.createGain();
     const quiet = ctx.createGain();
     const pursuit = ctx.createGain();
@@ -154,7 +155,22 @@ export class AudioManager {
         const beat = step % 8;
         const root = roots[Math.floor(step / 8) % roots.length];
         const pitch = menuNotes[step % menuNotes.length];
-        if (underground) {
+        if (boss) {
+          const bar = Math.floor(step / 8) % 8;
+          const bass = [33, 33, 29, 36, 31, 29, 34, 28][bar];
+          const melody = [[12, 19, 17], [15, 14, 12], [19, 21, 17], [14, 19, 15],
+            [15, 22, 19], [19, 24, 22], [17, 15, 14], [20, 19, 13]][bar];
+          if (beat === 0) {
+            note(quiet, bass, 'triangle', next, 2.4, 0.19, -12, 0.35);
+            note(quiet, bass + 19, 'sine', next, 2.2, 0.15, 11, 0.48);
+            note(quiet, bass + 24, 'triangle', next, 2.2, 0.052, -16, 0.52);
+          }
+          const index = [1, 4, 6].indexOf(beat);
+          if (index >= 0) note(quiet, bass + melody[index] + 12, 'triangle', next, 0.87, 0.14, 5, 0.085);
+          if ((this.bossPhase >= 2 && beat === 4) || (this.bossPhase >= 3 && beat === 7)) {
+            note(quiet, bass - 12, 'triangle', next, 0.24, 0.23, -38);
+          }
+        } else if (underground) {
           const bass = [28, 29, 24, 30][Math.floor(step / 8) % 4];
           if (beat === 0) {
             note(quiet, bass, 'triangle', next, 1.83, 0.23, -17, 0.29);
@@ -252,6 +268,7 @@ export class AudioManager {
     this.musicPaused = paused;
     if (paused) this.stopMaskedBreath();
     if (this.scoreBus) {
+      shared.ctx && this.scoreBus.gain.cancelScheduledValues(shared.ctx.currentTime);
       this.scoreBus.gain.setTargetAtTime(paused ? 0 : this.scoreLevel, shared.ctx.currentTime, 0.025);
     }
     if (this.growlSound) {
@@ -726,6 +743,55 @@ export class AudioManager {
     voice.frequency.exponentialRampToValueAtTime(heat ? 117 : 75, time + length);
     this.playImpactTone(shared.sfxBus, time, heat ? 960 : 640, 360, length, sustained ? 0.15 : 0.29, voice, 1.2);
     this.playToolNoise(time + 0.02, heat ? 1420 : 720, heat ? 630 : 240, length, sustained ? 0.13 : 0.19);
+  }
+
+  playBossCue(id, warning = false) {
+    this.ensureAudioContext();
+    const ctx = shared.ctx;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const tone = (from, to, time, level, delay = 0) =>
+      this.playImpactTone(shared.sfxBus, now + delay, from, to, time, level);
+    const noise = (from, to, time, level, delay = 0) =>
+      this.playToolNoise(now + delay, from, to, time, level);
+    if (warning) {
+      const pitch = { low: 210, whip: 330, acid: 125, slam: 83 }[id];
+      tone(pitch, pitch * 0.78, 0.19, 0.16);
+      tone(pitch * 1.2, pitch * 0.6, 0.22, 0.12, 0.18);
+    } else if (id === 'face-roar') {
+      tone(92, 42, 1.04, 0.24);
+      tone(234, 71, 0.88, 0.18, 0.035);
+      tone(375, 103, 0.65, 0.13, 0.09);
+      tone(522, 130, 0.45, 0.10, 0.12);
+      noise(680, 1900, 0.28, 0.17);
+      noise(1940, 210, 0.83, 0.19, 0.15);
+    } else if (id === 'roar' || id === 'collapse' || id === 'fracture') {
+      this.playRoadCrack(0);
+      this.playRoadCrack(0.65);
+      tone(id === 'roar' ? 170 : 65, 33, 1.25, 0.20);
+      tone(420, 92, 0.76, 0.10, 0.15);
+      noise(890, 105, 0.98, 0.18, 0.16);
+    } else if (id === 'spit') {
+      tone(210, 58, 0.24, 0.17);
+      noise(310, 1690, 0.37, 0.20, 0.045);
+    } else if (id === 'acid-burn') {
+      noise(720, 2780, 1.36, 0.25);
+      noise(1260, 390, 1.18, 0.19, 0.6);
+      tone(315, 169, 0.78, 0.18, 0.18);
+      tone(412, 102, 0.64, 0.11, 0.91);
+    } else if (id === 'acid') {
+      noise(470, 2200, 0.6, 0.18);
+      tone(144, 48, 0.35, 0.12);
+    } else {
+      noise(id === 'whip' ? 2400 : 680, 95, 0.4, 0.22);
+      tone(id === 'slam' ? 88 : 150, 37, 0.33, 0.23);
+    }
+    if (this.scoreBus) {
+      const gain = this.scoreBus.gain;
+      gain.cancelScheduledValues(now);
+      gain.setTargetAtTime(this.scoreLevel * 0.59, now, 0.024);
+      gain.setTargetAtTime(this.scoreLevel, now + 0.36, 0.15);
+    }
   }
 
   playAlienCue(id) {

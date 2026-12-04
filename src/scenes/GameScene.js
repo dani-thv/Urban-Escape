@@ -22,6 +22,8 @@ import { Grenade } from '../systems/Grenade.js';
 import { RoadTools } from '../systems/RoadTools.js';
 import { ALIEN } from '../entities/RoadAlien.js';
 import { bindResize } from '../ui/UiKit.js';
+import { Homunculus } from '../systems/Homunculus.js';
+import { BOSS_CONFIG } from '../config/BossConfig.js';
 
 const ROAD_HALF_WIDTH = 1.75; // In lanes
 const SIDEWALK_EDGE = GAME_CONSTANTS.SIDEWALK_EDGE_LANE;
@@ -65,11 +67,15 @@ export class GameScene extends Phaser.Scene {
 
     // UFOs, side buildings, ashes and speed lines
     this.backgroundEffects = new BackgroundEffects(this);
+    this.boss = new Homunculus(this);
     if (trial) {
       if (!trial.tool && trial.lowHealth) this.chaseSystem.health = ALIEN_CONFIG.trialHealth;
       this.pistol.equip(trial.weapon);
       const tier = (trial.level ?? 1) - 1;
-      if (trial.tool) {
+      if (trial.boss) {
+        this.chaseSystem.totalDistanceMeters = BOSS_CONFIG.meters;
+        this.spawnerSystem.progress = BOSS_CONFIG.meters / MONSTER_CONFIG.metersPerUnit;
+      } else if (trial.tool) {
         const scenario = TOOL_TRIALS[trial.tool].scenarios[trial.scenario];
         this.upgrades.equipTool(trial.tool, trial.toolLevel);
         if (scenario.armor) this.upgrades.setArmorLevel(scenario.armor);
@@ -87,11 +93,13 @@ export class GameScene extends Phaser.Scene {
 
     // 4. Start Ambient Audio
     this.audioManager.startAmbient(!trial);
+    if (trial?.boss) this.boss.start(trial.boss);
 
     // 5. Launch HUD overlay scene in parallel
     this.scene.launch('HUDScene', {
       chaseSystem: this.chaseSystem,
       getUnderground: () => this.underground,
+      boss: this.boss,
       alienCombat: this.alienCombat,
       trialStatus: trial ? () => this.trialStatus() : null,
       pistol: this.pistol,
@@ -123,7 +131,18 @@ export class GameScene extends Phaser.Scene {
       this.openPause();
       return;
     }
-    if (!this.trial && !this.underground && !this.alienCombat.busy && this.chaseSystem.elapsedTime >= this.upgrades.nextOffer &&
+    if (!this.trial && !this.boss.used && !this.underground && !this.alienCombat.busy &&
+        !this.chaseSystem.isCaught() && this.chaseSystem.totalDistanceMeters >= BOSS_CONFIG.meters) {
+      this.boss.start();
+    }
+    if (this.boss.cinematic) {
+      this.renderRoadAndParallax(0);
+      this.backgroundEffects.update(0, this.chaseSystem, this.playerState);
+      this.boss.update(deltaSeconds);
+      this.boss.render();
+      return;
+    }
+    if (!this.trial && !this.boss.active && !this.underground && !this.alienCombat.busy && this.chaseSystem.elapsedTime >= this.upgrades.nextOffer &&
         this.spawnerSystem.offerSafe(this.chaseSystem.playerSpeed, this.upgrades.timeScale) &&
         this.upgrades.startOffer(this.chaseSystem.elapsedTime)) {
       this.openRunOverlay(false);
@@ -183,6 +202,12 @@ export class GameScene extends Phaser.Scene {
     // 6. Render & Check Collisions for all Active World Objects
     this.processObjectsAndCollisions(worldDelta);
     if (this.underground || this.isGameOver) return;
+
+    if (this.boss.active) {
+      this.boss.update(deltaSeconds * this.upgrades.timeScale, travel);
+      this.boss.render();
+      if (this.isGameOver || this.boss.cinematic) return;
+    }
 
     // 7. Reactive Audio Feedback
     this.audioManager.update(
@@ -453,6 +478,10 @@ export class GameScene extends Phaser.Scene {
 
   firePistol() {
     this.audioManager.playPistolCue('fire', this.pistol.id);
+    if (this.boss.targetable && this.boss.lane === this.boss.weakLane) {
+      this.boss.hit(this.pistol.damageAt(BOSS_CONFIG.targetDepth), this.pistol.id);
+      return;
+    }
     const target = this.pistolTarget();
     const damage = target ? this.pistol.damageAt(target.z) : 0;
     if (damage > 0) {
@@ -534,7 +563,7 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.fadeIn(360, 10, 8, 7);
   }
 
-  triggerGameOver(reason) {
+  triggerGameOver(reason = this.boss?.active && this.boss.state !== 'return' ? 'homunculus' : undefined) {
     this.isGameOver = true;
     this.scene.stop('HUDScene');
     this.audioManager.stopAmbient();

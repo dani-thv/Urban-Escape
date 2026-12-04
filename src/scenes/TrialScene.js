@@ -25,6 +25,7 @@ export class TrialScene extends Phaser.Scene {
     this.tool = trial.tool ?? TOOL_IDS[0];
     this.toolLevel = trial.toolLevel ?? 1;
     this.scenario = trial.scenario ?? 0;
+    this.bossEntry = trial.boss ?? '1';
     this.audio = new AudioManager(this);
     this.backdrop = createBackdrop(this, 1);
     this.root = this.add.container();
@@ -66,15 +67,27 @@ export class TrialScene extends Phaser.Scene {
     const enemies = Object.entries(ENEMIES).map(([enemy, label], index) =>
       createComicButton(this, 0, -7 + index * 46, label, null,
         () => this.launchEncounter(enemy), { width: 378, height: 39 }));
-    const tools = createComicButton(this, 0, 177, 'HERRAMIENTAS', null, () => this.switchMode(true),
-      { width: 378, height: 39 });
+    const bossEntry = createOptionRow(this, 0, 175, {
+      label: 'JEFE', width: 542,
+      getText: () => this.bossEntry === 'intro' ? 'CINEMÁTICA' : `FASE ${this.bossEntry}`,
+      onChange: direction => {
+        const entries = ['1', '2', '3', 'intro'];
+        this.bossEntry = entries[cycle(entries.indexOf(this.bossEntry), direction, entries.length)];
+      }
+    });
+    const boss = createComicButton(this, -107, 223, 'HOMÚNCULO', null, () => {
+      this.audio.ensureAudioContext();
+      this.scene.start('GameScene', { trial: { boss: this.bossEntry, weapon: this.weapon, lowHealth: this.lowHealth } });
+    }, { width: 201, height: 38 });
+    const tools = createComicButton(this, 107, 223, 'HERRAMIENTAS', null, () => this.switchMode(true),
+      { width: 201, height: 38 });
     const goBack = () => this.scene.start('MenuScene');
-    const back = createComicButton(this, 0, 221, 'VOLVER [ESC]', null, goBack, { width: 250, height: 36 });
-    const items = [weapon, health, level, ...enemies, tools, back];
+    const back = createComicButton(this, 0, 263, 'VOLVER [ESC]', null, goBack, { width: 250, height: 31 });
+    const items = [weapon, health, level, ...enemies, bossEntry, boss, tools, back];
     this.root.add(items);
     this.nav = new MenuNavigator(this, items, { onBack: goBack, onMove: () => this.audio.playUiMove() });
     const enemyIndex = Object.keys(ENEMIES).indexOf(trial.enemy);
-    this.nav.focus(enemyIndex < 0 ? 3 : enemyIndex + 3, true);
+    this.nav.focus(trial.boss ? items.indexOf(boss) : enemyIndex < 0 ? 3 : enemyIndex + 3, true);
   }
 
   buildToolMenu() {

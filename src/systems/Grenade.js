@@ -23,7 +23,7 @@ export class Grenade {
   }
 
   launch(level) {
-    const { playerState, spawnerSystem } = this.scene;
+    const { playerState, spawnerSystem, boss } = this.scene;
     const startLane = playerState.playerX / WORLD.LANE_WIDTH;
     const lane = Math.round(startLane);
     let targetZ = Infinity;
@@ -31,7 +31,9 @@ export class Grenade {
       if (object.laneIndex !== lane || object.z <= WORLD.COLLISION_Z_THRESHOLD || object.z > CONFIG.range) continue;
       if (isFragile(object) || (object.type === ALIEN && object.targetable)) targetZ = Math.min(targetZ, object.z);
     }
-    this.flight = { startLane, lane, z: Number.isFinite(targetZ) ? targetZ : CONFIG.emptyRange, age: 0, level };
+    const bossThrow = boss?.targetable && Math.abs(lane - boss.weakLane) <= 1 && boss.targetDepth < targetZ;
+    const z = bossThrow ? boss.targetDepth : Number.isFinite(targetZ) ? targetZ : CONFIG.emptyRange;
+    this.flight = { startLane, lane, z, age: 0, level, bossThrow };
   }
 
   update(delta, travel) {
@@ -47,7 +49,7 @@ export class Grenade {
     if (this.flight) {
       const shot = this.flight;
       shot.age += delta;
-      shot.z -= travel;
+      if (!shot.bossThrow) shot.z -= travel;
       if (shot.z <= WORLD.COLLISION_Z_THRESHOLD || shot.age >= FLIGHT - 1e-6) {
         this.blast = { lane: shot.lane, z: Math.max(WORLD.COLLISION_Z_THRESHOLD, shot.z), age: 0, level: shot.level };
         this.flight = null;
@@ -70,7 +72,11 @@ export class Grenade {
   }
 
   damageAt({ lane, z, level }) {
-    const { spawnerSystem, alienCombat, audioManager } = this.scene;
+    const { spawnerSystem, alienCombat, audioManager, boss } = this.scene;
+    if (boss?.targetable && Math.abs(lane - boss.weakLane) <= 1 &&
+        Math.abs(z - boss.targetDepth) <= CONFIG.depthRadius[level - 1]) {
+      boss.hit(CONFIG.damage[level - 1] * (lane === boss.weakLane ? 1 : CONFIG.sideDamage[level - 1]), 'grenade');
+    }
     for (const object of spawnerSystem.getActiveObjects()) {
       if (object.z < WORLD.DESPAWN_Z || Math.abs(object.z - z) > CONFIG.depthRadius[level - 1]) continue;
       const baseDamage = CONFIG.damage[level - 1];
