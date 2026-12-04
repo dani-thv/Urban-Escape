@@ -85,16 +85,22 @@ export class RunOverlay extends Phaser.Scene {
     const { levels, tools, pistol, chase } = this.upgrades;
     this.figure = this.add.graphics();
     this.root.add(this.figure);
+    const closeDamage = pistol.damageAt(0);
+    const damage = pistol.profile.range ? `${closeDamage} cerca / ${pistol.damageAt(pistol.profile.range)} al límite` : closeDamage;
+    const seconds = value => value.toFixed(2).replace('.', ',');
     const stats = [
       `Salud                 ${Math.ceil(chase.health)} HP`,
       `Velocidad en calle    +${levels.stride * 4} %`,
-      `Intervalo de disparo  ${levels.cadence ? '−' : ''}${levels.cadence * 10} %`,
+      `Daño por disparo      ${damage}`,
+      `Intervalo de disparo  ${seconds(pistol.shotInterval)} s`,
+      `Freno al disparar     −${(pistol.shotDrag * 100).toFixed(1).replace('.', ',')} %`,
+      `Tiempo de recarga     ${seconds(pistol.reloadSeconds)} s`,
       `Daño recibido         ${levels.armor ? '−' : ''}${levels.armor * 8} %`,
-      `Munición              ${pistol.rounds}/6  +  ${pistol.reserve}/${pistol.reserveCapacity}`,
+      `${pistol.profile.name.padEnd(22)}${pistol.rounds}/${pistol.capacity} + ${pistol.reserve}/${pistol.reserveCapacity}`,
       `Suerte                Nivel ${levels.luck}`,
       `Rerolls restantes     ${this.upgrades.rerolls}`
     ];
-    this.statsText = this.text(-178, -60, stats.join('\n'), 17, { align: 'left', lineSpacing: 8 }).setOrigin(0, 0.5);
+    this.statsText = this.text(-178, -53, stats.join('\n'), 14, { align: 'left', lineSpacing: 5 }).setOrigin(0, 0.5);
     this.toolLabels = tools.map(tool => tool
       ? this.text(0, 0, `${TOOL_CARDS[tool.id].name}\nNivel ${tool.level}`, 13, { wordWrap: { width: 95 } })
       : null);
@@ -105,7 +111,7 @@ export class RunOverlay extends Phaser.Scene {
     const { figure, portrait } = this;
     figure.clear();
     drawUpgradeIcon(figure, 'body', portrait ? 0 : -287, portrait ? -176 : -9, portrait ? 10 : 12);
-    this.statsText.setPosition(portrait ? -176 : -178, portrait ? 30 : -60);
+    this.statsText.setPosition(portrait ? -176 : -178, portrait ? 32 : -53);
     this.statsExit.setY(portrait ? 307 : 177);
     for (let i = 0; i < this.upgrades.tools.length; i++) {
       const x = portrait ? (i - 2) * 79 : -145 + i * 110;

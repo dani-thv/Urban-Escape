@@ -132,7 +132,7 @@ export class SegmentPlanner {
   }
 
   prepare(cells, options) {
-    const { speed, previous, shootingLead = 0, shots = 0, ammo = 0 } = options;
+    const { speed, previous, barricade, ammo = 0 } = options;
     const rows = [];
     let repaired = false;
     for (const layout of cells) {
@@ -140,11 +140,12 @@ export class SegmentPlanner {
       const row = {
         cells: layout,
         at: options.start,
-        shots: fragile ? shots : 0,
-        shootingLead: fragile ? shootingLead : 0
+        shots: 0,
+        shootingLead: 0,
+        ...(fragile ? barricade : null)
       };
       const prior = rows.at(-1) ?? previous;
-      const validation = { speed, previous: prior, tunnel: this.tunnel, ammo, shootingLead };
+      const validation = { speed, previous: prior, tunnel: this.tunnel, ammo, shootingLead: barricade?.shootingLead };
       if (!validateSegment([row], { ...validation, previous: null }).valid) {
         // Open one lane at a time; a malformed scrap row is discarded as a unit.
         const blocked = layout.flatMap((cell, lane) => cell === 'clear' ? [] : [lane]);
@@ -168,7 +169,7 @@ export class SegmentPlanner {
           !validateSegment([options.exit], { ...validation, previous: row }).valid)) break;
       rows.push(row);
     }
-    const check = validateSegment(rows, { speed, previous, tunnel: this.tunnel, ammo, shootingLead });
+    const check = validateSegment(rows, { speed, previous, tunnel: this.tunnel, ammo, shootingLead: barricade?.shootingLead });
     return { rows: check.valid ? rows : rows.slice(0, check.index), repaired: repaired || !check.valid };
   }
 }

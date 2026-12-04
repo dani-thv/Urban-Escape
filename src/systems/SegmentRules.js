@@ -53,7 +53,7 @@ function rowProblem(row, tunnel, ammo) {
       routes.every(route => route.action === routes[0].action)) return 'misma maniobra en los tres carriles';
   if (cells.includes('fragile') || cells.includes('metal')) {
     if (cells.filter(cell => cell === 'metal').length !== 2 || !cells.includes('fragile')) return 'chatarra sin vía frágil';
-    if (!Number.isInteger(row.shots) || row.shots < 2 || row.shots > ammo) return 'munición insuficiente';
+    if (!Number.isInteger(row.shots) || row.shots < 1 || row.shots > ammo) return 'munición insuficiente';
   }
   if (cells.includes('fissure') && (!cells.some(cell => CLEAR.has(cell)) ||
       cells.filter(cell => cell === 'car').length > 1)) return 'fisura sin salida clara';
@@ -78,8 +78,11 @@ export function validateSegment(rows, { speed, previous = null, tunnel = false, 
     }
     if (row.cells.includes('fragile')) {
       const minimum = shootingLead ?? Math.ceil(barricadeAimSeconds(row.shots) * approachSpeed);
+      const firingLead = row.firingLead ?? row.shootingLead;
+      const range = row.range ?? WORLD.SCRAP_SPAWN_Z;
       if (!Number.isFinite(row.shootingLead) || row.shootingLead < minimum ||
-          row.shootingLead > WORLD.SCRAP_SPAWN_Z - COLLISION_Z_THRESHOLD) {
+          !Number.isFinite(firingLead) || !Number.isFinite(range) || firingLead <= 0 ||
+          firingLead > Math.min(range, WORLD.SCRAP_SPAWN_Z) - COLLISION_Z_THRESHOLD) {
         return { valid: false, index, reason: 'ventana de disparo insuficiente' };
       }
       remainingAmmo -= row.shots;

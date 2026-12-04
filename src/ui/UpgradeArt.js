@@ -8,6 +8,11 @@ const ICONS = {
     '..ggsgggggg....', '....ggggg......'],
   ammo: ['.a.a.a.', '.a.a.a.', '.s.s.s.', '.s.s.s.', '.s.s.s.', 'aaaaaaa', 'sssssss'],
   cadence: ['...a...', '..a....', '.aaaa..', '..aa...', '..a....', '.a.....', 's......'],
+  damage: ['...a...', '..aaa..', '.aaaaa.', '.saaas.', '..aaa..', '..sas..', '..sss..'],
+  handling: ['....a..', '...aa..', '..aa...', '.aaaaa.', '.....a.', '..ssss.', '.ss....'],
+  reload: ['..aaa..', '.a...a.', 'a...aaa', 'a...aas', 'a..s...', '.a.s.a.', '..aaa..'],
+  smg: ['..ssaa...', '.aaaaaaaa', 'sssssssss', '..ss.ss..', '.ss..as..', '.....as..', '.....ss..'],
+  shotgun: ['.........', '...aaaaaa', '.saaaaaaa', 'sssssssss', '.sss..s..', '.ss......', 'ss.......'],
   stride: ['...aa..', '...as..', '..aas..', '..ass..', '.aassaa', '.aaaaaa', '.ssssss'],
   armor: ['.aaaaa.', 'aasasaa', 'aasasaa', 'aasasaa', '.asasa.', '..asa..', '...a...'],
   luck: ['.aaaaa.', 'aaaaaaa', 'aasasaa', 'aaasaaa', 'aasasaa', 'aaaaaaa', '.sssss.'],
@@ -23,6 +28,8 @@ const ICONS = {
 };
 
 const TOOL_PALETTES = {
+  smg: { a: 0x75b5a6, s: 0x386260 },
+  shotgun: { a: 0xb5a386, s: 0x725142 },
   nail: { a: 0xbf8b66, c: 0xdfb08c, m: 0x915b3f, s: 0x67402c, g: 0xa57b39 },
   injection: { a: 0x888778, c: 0xc4afa3, m: 0xa45551, s: 0x482e32 }
 };

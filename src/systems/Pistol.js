@@ -1,27 +1,28 @@
-import { ECONOMY, LEVEL_CONFIG } from '../config/GameplayBalance.js';
+import { GAME_CONSTANTS as WORLD } from '../config/GameConfig.js';
+import { ECONOMY, LEVEL_CONFIG, WEAPONS } from '../config/GameplayBalance.js';
 
 const AMMO = ECONOMY.ammo;
-export const PISTOL_CAPACITY = AMMO.cylinder;
-export const RESERVE_CAPACITY = AMMO.reserve;
-export const PISTOL_DAMAGE = AMMO.damage;
-
 const DRAW = 0.12;
-const RECOIL = 0.15;
-const RELOAD = 0.68;
 const HOLSTER = 0.24;
 
-export function barricadeAimSeconds(shots) {
-  // Include the reveal, lateral aim, a partial magazine and one reload.
-  return DRAW + RELOAD + (shots - 1) * RECOIL + shots * 0.03 +
+export function barricadeAimSeconds(shots, interval = WEAPONS.pistol.interval, reload = WEAPONS.pistol.reload) {
+  // The lead before the gate allows a reload while lining up with the ammo box.
+  return DRAW + reload + firingSeconds(shots, interval) +
     LEVEL_CONFIG.reactionSeconds + LEVEL_CONFIG.frameMargin + 0.51;
 }
 
+const firingSeconds = (shots, interval) => (shots - 1) * (interval + 0.025) + 0.13;
+
 export class Pistol {
   constructor() {
-    this.rounds = PISTOL_CAPACITY;
-    this.reserve = RESERVE_CAPACITY;
-    this.reserveCapacity = RESERVE_CAPACITY;
+    this.id = 'pistol';
+    this.rounds = this.capacity;
+    this.reserveBonus = 0;
+    this.reserve = this.reserveCapacity;
     this.cadenceMultiplier = 1;
+    this.damageMultiplier = 1;
+    this.dragMultiplier = 1;
+    this.reloadMultiplier = 1;
     this.golden = Math.random() < 0.25;
     this.hide();
   }
@@ -29,6 +30,7 @@ export class Pistol {
   hide() {
     this.stow();
     this.slowTime = 0;
+    this.activeDrag = 0;
   }
 
   stow() {
@@ -38,7 +40,44 @@ export class Pistol {
   }
 
   get speedMultiplier() {
-    return 1 - AMMO.shotDrag * this.slowTime / AMMO.shotDragTime;
+    return 1 - this.activeDrag * this.slowTime / AMMO.shotDragTime;
+  }
+
+  get profile() { return WEAPONS[this.id]; }
+  get capacity() { return this.profile.capacity; }
+  get reserveCapacity() { return AMMO.carry + this.reserveBonus - this.capacity; }
+  get shotInterval() { return this.profile.interval * this.cadenceMultiplier; }
+  get reloadSeconds() { return this.profile.reload * this.reloadMultiplier; }
+  get shotDrag() { return this.profile.drag * this.dragMultiplier; }
+
+  equip(id) {
+    if (id === this.id || !WEAPONS[id]) return;
+    const stock = this.rounds + this.reserve;
+    this.id = id;
+    this.rounds = Math.min(this.capacity, stock);
+    this.reserve = stock - this.rounds;
+    this.stow();
+  }
+
+  damageAt(z) {
+    const { damage, fullRange, range, farDamage } = this.profile;
+    if (range && z > range) return 0;
+    const falloff = range ? Math.max(0, (z - fullRange) / (range - fullRange)) : 0;
+    return Math.round((damage + (farDamage === undefined ? 0 : (farDamage - damage) * falloff)) * this.damageMultiplier);
+  }
+
+  shotsFor(health) {
+    return Math.ceil(health / this.damageAt(this.profile.aimRange ?? WORLD.SCRAP_SPAWN_Z));
+  }
+
+  barricadePlan(health, speed) {
+    const shots = this.shotsFor(health);
+    const range = this.profile.aimRange ?? WORLD.SCRAP_SPAWN_Z - speed * 0.5;
+    return {
+      health, shots, range,
+      firingLead: Math.ceil(firingSeconds(shots, this.shotInterval) * speed),
+      shootingLead: Math.ceil(barricadeAimSeconds(shots, this.shotInterval, this.reloadSeconds) * speed)
+    };
   }
 
   collect() {
@@ -48,7 +87,7 @@ export class Pistol {
   }
 
   increaseReserve(amount = AMMO.box) {
-    this.reserveCapacity += amount;
+    this.reserveBonus += amount;
     this.reserve = Math.min(this.reserveCapacity, this.reserve + amount);
   }
 
@@ -64,13 +103,13 @@ export class Pistol {
       return;
     }
     if (actions.fire) this.pending = 'fire';
-    else if (actions.reload && this.rounds < PISTOL_CAPACITY && this.reserve > 0 &&
+    else if (actions.reload && this.rounds < this.capacity && this.reserve > 0 &&
       this.pose !== 'reload') this.pending = 'reload';
 
     this.remaining = Math.max(0, this.remaining - delta);
     if (this.remaining > 0) return;
     if (this.pose === 'reload') {
-      const amount = Math.min(PISTOL_CAPACITY - this.rounds, this.reserve);
+      const amount = Math.min(this.capacity - this.rounds, this.reserve);
       this.rounds += amount;
       this.reserve -= amount;
       onSound('seat');
@@ -79,23 +118,25 @@ export class Pistol {
     else if (this.pose !== 'hidden') this.setPose('ready');
 
     const autoReload = this.rounds === 0 && this.reserve > 0;
-    if (this.pending || autoReload) {
+    const automaticFire = this.profile.automatic && actions.fireHeld && this.rounds > 0 && canFire?.() !== false;
+    if (this.pending || autoReload || automaticFire) {
       if (this.pose === 'hidden') {
         this.setPose('draw', DRAW);
         return;
       }
-      const action = autoReload ? 'reload' : this.pending;
+      const action = autoReload ? 'reload' : this.pending ?? 'fire';
       if (!autoReload || this.pending === 'reload') this.pending = null;
       this.idle = 0;
       if (action === 'reload') {
-        this.setPose('reload', RELOAD);
+        this.setPose('reload', this.reloadSeconds);
         onSound('reload');
       } else if (this.rounds === 0 || canFire?.() === false) {
         onSound('empty');
       } else {
         this.rounds--;
+        this.activeDrag = this.shotDrag;
         this.slowTime = AMMO.shotDragTime;
-        this.setPose('recoil', RECOIL * this.cadenceMultiplier);
+        this.setPose('recoil', this.shotInterval);
         onFire();
       }
     } else if (this.pose === 'ready') {

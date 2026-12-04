@@ -72,6 +72,7 @@ export class InputManager {
       jump: this.justDown('jump'),
       duck: this.isDown('duck'),
       fire: this.justDown('fire'),
+      fireHeld: this.isDown('fire'),
       reload: this.justDown('reload'),
       pause: this.justDown('pause'),
       stats,

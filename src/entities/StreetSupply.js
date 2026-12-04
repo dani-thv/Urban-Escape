@@ -1,6 +1,6 @@
 import { GAME_CONSTANTS as WORLD } from '../config/GameConfig.js';
+import { WEAPONS } from '../config/GameplayBalance.js';
 import { PerspectiveEngine } from '../systems/PerspectiveEngine.js';
-import { PISTOL_DAMAGE } from '../systems/Pistol.js';
 
 export const SCRAP = 'SCRAP';
 export const AMMO = 'AMMO';
@@ -52,8 +52,8 @@ export class StreetSupply {
 
   get intact() { return this.type === SCRAP && (!this.fragile || this.health > 0); }
 
-  shoot() {
-    if (this.fragile) this.health = Math.max(0, this.health - PISTOL_DAMAGE);
+  shoot(damage) {
+    if (this.fragile) this.health = Math.max(0, this.health - damage);
     this.dust = this.intact ? 0.16 : COLLAPSE_TIME;
     return !this.intact;
   }
@@ -97,8 +97,8 @@ export class StreetSupply {
         }
       });
       if (this.fragile) {
-        const shots = this.health / PISTOL_DAMAGE;
-        const max = this.maxHealth / PISTOL_DAMAGE;
+        const max = Math.ceil(this.maxHealth / WEAPONS.pistol.damage);
+        const shots = Math.ceil(this.health / WEAPONS.pistol.damage);
         for (let i = 0; i < max; i++) {
           g.fillStyle(i < shots ? 0xd1b27c : 0x3d3029, Math.max(0, (arrival - 0.65) / 0.35));
           g.fillRect(x + (i - max / 2) * size, y - size * 10, size * 0.72, Math.max(1, size * 0.26));

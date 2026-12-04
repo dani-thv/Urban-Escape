@@ -1,8 +1,9 @@
-import { CARD_CONFIG as CARDS, ECONOMY } from '../config/GameplayBalance.js';
+import { CARD_CONFIG as CARDS, ECONOMY, WEAPONS } from '../config/GameplayBalance.js';
 import { createRunRandom, debugRun, weightedPick } from './SegmentPlanner.js';
 
 const PASSIVE_NAMES = {
-  ammo: 'Bolsillos de munición', cadence: 'Cadencia', stride: 'Zancada', armor: 'Resistencia', luck: 'Suerte'
+  ammo: 'Bolsillos de munición', cadence: 'Cadencia', damage: 'Munición reforzada',
+  handling: 'Disparo en carrera', reload: 'Recarga rápida', stride: 'Zancada', armor: 'Resistencia', luck: 'Suerte'
 };
 const percent = ratio => Math.round(ratio * 100);
 const PASSIVES = Object.fromEntries(Object.entries(CARDS.passives).map(([id, config]) => [id, {
@@ -10,6 +11,9 @@ const PASSIVES = Object.fromEntries(Object.entries(CARDS.passives).map(([id, con
   details: {
     ammo: `+${config.step} al máximo y a la reserva`,
     cadence: `−${percent(config.step)} % al intervalo entre disparos`,
+    damage: `+${percent(config.step)} % de daño por disparo`,
+    handling: `−${percent(config.step)} % a la penalización al disparar`,
+    reload: `−${percent(config.step)} % al tiempo de recarga`,
     stride: `+${percent(config.step)} % de velocidad en la calle`,
     armor: `−${percent(config.step)} % de daño a la salud`,
     luck: 'Favorece cartas raras y suministros que necesitas'
@@ -99,21 +103,22 @@ export class RunUpgrades {
     return this.tools.find(tool => tool?.id === id && tool.active > 0);
   }
 
-  startOffer(elapsedSeconds) {
+  startOffer(elapsedSeconds, canSwapWeapon = true) {
     if (this.offer || elapsedSeconds < this.nextOffer) return false;
     this.nextOffer = elapsedSeconds + CARDS.interval;
-    this.offer = { cards: this.draw() };
+    this.offer = { cards: this.draw([], canSwapWeapon), canSwapWeapon };
     this.logOffer('oferta');
     return true;
   }
 
-  draw(previous = []) {
+  draw(previous = [], canSwapWeapon = true) {
     const passive = Object.keys(PASSIVES).filter(id => this.levels[id] < PASSIVES[id].max);
     const tools = Object.keys(TOOL_CARDS).filter(id => {
       const equipped = this.tools.find(tool => tool?.id === id);
       return equipped ? equipped.level < TOOL_CARDS[id].duration.length : this.tools.includes(null);
     });
-    const pool = [...passive, ...tools, ...Object.keys(SUPPLIES)];
+    const weapons = canSwapWeapon ? Object.keys(WEAPONS).filter(id => WEAPONS[id].rarity && this.pistol.id !== id) : [];
+    const pool = [...passive, ...tools, ...weapons, ...Object.keys(SUPPLIES)];
     const fresh = pool.filter(id => !previous.includes(id));
     if (!fresh.length) return null;
     const ids = [];
@@ -135,6 +140,7 @@ export class RunUpgrades {
         const level = (tool?.level ?? 0) + 1;
         return { id, name: card.name, details: card.details[level - 1], level, kind: 'Herramienta', rarity: card.rarity };
       }
+      if (WEAPONS[id]) return { id, ...WEAPONS[id], kind: 'Reemplaza tu arma' };
       const passive = PASSIVES[id];
       return passive
         ? { id, ...passive, level: this.levels[id] + 1, kind: 'Mejora' }
@@ -143,7 +149,7 @@ export class RunUpgrades {
   }
 
   cardWeight(id) {
-    const rarity = (TOOL_CARDS[id] ?? PASSIVES[id] ?? SUPPLIES[id]).rarity;
+    const rarity = (TOOL_CARDS[id] ?? PASSIVES[id] ?? WEAPONS[id] ?? SUPPLIES[id]).rarity;
     if (rarity) {
       const boost = rarity === 'rare' ? this.luck : rarity === 'uncommon' ? this.luck / 2 : 0;
       return CARDS.rarity[rarity] * (1 + boost);
@@ -179,7 +185,7 @@ export class RunUpgrades {
 
   reroll() {
     if (!this.offer || this.rerolls <= 0) return false;
-    const cards = this.draw(this.offer.cards.map(card => card.id));
+    const cards = this.draw(this.offer.cards.map(card => card.id), this.offer.canSwapWeapon);
     if (!cards) return false;
     this.offer.cards = cards;
     this.rerolls--;
@@ -192,6 +198,10 @@ export class RunUpgrades {
     if (!card) return;
     this.offer = null;
     const { id, level } = card;
+    if (WEAPONS[id]) {
+      this.pistol.equip(id);
+      return;
+    }
     if (TOOL_CARDS[id]) {
       const existing = this.tools.find(tool => tool?.id === id);
       if (existing) existing.level = level;
@@ -201,6 +211,9 @@ export class RunUpgrades {
     if (PASSIVES[id]) this.levels[id] = level;
     if (id === 'ammo') this.pistol.increaseReserve(PASSIVES.ammo.step);
     if (id === 'cadence') this.pistol.cadenceMultiplier = 1 - level * PASSIVES.cadence.step;
+    if (id === 'damage') this.pistol.damageMultiplier = 1 + level * PASSIVES.damage.step;
+    if (id === 'handling') this.pistol.dragMultiplier = 1 - level * PASSIVES.handling.step;
+    if (id === 'reload') this.pistol.reloadMultiplier = 1 - level * PASSIVES.reload.step;
     if (id === 'armor') this.chase.damageMultiplier = 1 - level * PASSIVES.armor.step;
     if (id === 'heal') this.chase.heal();
     if (id === 'bullets') this.pistol.collect();

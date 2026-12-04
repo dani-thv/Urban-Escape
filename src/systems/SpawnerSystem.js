@@ -4,7 +4,6 @@ import { WorldObject, OBJECT_TYPES } from '../entities/WorldObject.js';
 import { RoadFissure, FISSURE } from '../entities/RoadFissure.js';
 import { RoadHole, ROAD_HOLE } from '../entities/RoadHole.js';
 import { AMMO, SCRAP, StreetSupply } from '../entities/StreetSupply.js';
-import { barricadeAimSeconds } from './Pistol.js';
 import { routesFor } from './SegmentRules.js';
 import { createRunRandom, currentPhase, debugRun, SegmentPlanner, weightedPick } from './SegmentPlanner.js';
 
@@ -94,12 +93,17 @@ export class SpawnerSystem {
 
   get reservedShots() {
     const approaching = this.fragile?.intact && !this.fragile.scrapRow.bypassed && this.fragile.z >= WORLD.DESPAWN_Z
-      ? Math.ceil(this.fragile.health / ECONOMY.ammo.damage) : 0;
-    return approaching + this.pending.reduce((sum, row) => sum + row.shots, 0);
+      ? this.pistol.shotsFor(this.fragile.health) : 0;
+    return approaching + this.pending.reduce((sum, row) => sum + (row.shots ? this.pistol.shotsFor(row.health) : 0), 0);
   }
 
   canFire(target) {
-    return this.ammo > this.reservedShots || (target === this.fragile && target?.intact);
+    const reserved = this.reservedShots;
+    if (this.ammo > reserved) return true;
+    if (target !== this.fragile || !target?.intact) return false;
+    const afterHit = Math.max(0, target.health - this.pistol.damageAt(target.z));
+    const saved = this.pistol.shotsFor(target.health) - this.pistol.shotsFor(afterHit);
+    return this.ammo - 1 >= reserved - saved;
   }
 
   travelBeforeScrap(lane) {
@@ -155,22 +159,22 @@ export class SpawnerSystem {
       secondsUntilOffer >= earliest - LEVEL.offerGuardSeconds &&
       secondsUntilOffer <= expected + 3 * (LEVEL.minGapSeconds + LEVEL.offerGuardSeconds)
     );
-    const lowAmmoRespite = this.ammo < ECONOMY.ammo.cylinder && start - this.lastSupply.ammo >= peak * ECONOMY.ammoSpacing;
+    const lowAmmoRespite = this.ammo < ECONOMY.ammo.box && start - this.lastSupply.ammo >= peak * ECONOMY.ammoSpacing;
     const rest = this.progress < this.safeUntil || nearOffer || lowAmmoRespite;
     const health = Math.min(ECONOMY.scrap.maxHealth,
       ECONOMY.scrap.firstHealth + this.barricades * ECONOMY.scrap.healthStep);
-    const shots = Math.ceil(health / ECONOMY.ammo.damage);
-    // Use the unboosted ceiling here and leave enough road for any prior shortcut to expire.
-    const shootingLead = Math.ceil(barricadeAimSeconds(shots) * MONSTER.maxBaseSpeed * STRIDE_CAP);
-    const scrap = !rest && phase.difficulty >= 3 && !this.reservedShots && this.ammo >= shots &&
+    // The previous shortcut must expire before the ammo box and firing approach.
+    const barricade = this.pistol.barricadePlan(health, MONSTER.maxBaseSpeed * STRIDE_CAP);
+    const scrap = !rest && phase.difficulty >= 3 && !this.reservedShots && this.ammo >= barricade.shots &&
       elapsedTime >= ECONOMY.scrap.firstSecond && start - this.lastSupply.scrap >= peak * ECONOMY.scrap.minSecondsBetween &&
-      start - this.lastSupply.shortcut >= peak * MONSTER.shortcut.duration && shootingLead < SCRAP_LEAD;
+      start - this.lastSupply.shortcut >= peak * MONSTER.shortcut.duration &&
+      barricade.firingLead <= barricade.range - WORLD.COLLISION_Z_THRESHOLD;
     const gapSinceScrap = (start - this.lastSupply.scrap) / peak;
     const segment = this.planner.next({
       ...phase, previous: this.previous, maxRows: rest ? 1 : 3, start, rest,
       speed: at => this.peakSpeed(at),
       holes: !rest && phase.difficulty >= 2 && start - this.lastSupply.hole >= peak * LEVEL.holeSpacing,
-      ammo: this.ammo, scrap, shots, shootingLead,
+      ammo: this.ammo, scrap, barricade,
       scrapWeight: Math.min(14, 4 + Math.max(0, gapSinceScrap - ECONOMY.scrap.minSecondsBetween)),
       weakLane: this.barricades === 0 ? 0 : Math.floor(this.random() * 3) - 1
     });
@@ -205,7 +209,7 @@ export class SpawnerSystem {
       noPickupWeight } = ECONOMY.supply;
     const canHeal = health < ECONOMY.health.max && since('heal') >= ECONOMY.drinkSpacing;
     const canAmmo = roomForAmmo >= ECONOMY.ammo.box && since('ammo') >= ECONOMY.ammoSpacing;
-    const recovery = canAmmo && this.ammo < ECONOMY.ammo.cylinder;
+    const recovery = canAmmo && this.ammo < ECONOMY.ammo.box;
     for (const [lane, cell] of row.cells.entries()) {
       if (cell === 'heal' && !canHeal) row.cells[lane] = 'clear';
       if (cell === 'ammo' && !canAmmo && !scrapSegment) row.cells[lane] = 'clear';
@@ -248,7 +252,7 @@ export class SpawnerSystem {
       const type = OBJECT_FOR_CELL[cell];
       if (!type) return;
       const fragile = cell === 'fragile';
-      const object = this.spawnObject(type, index - 1, z, row.shots * ECONOMY.ammo.damage,
+      const object = this.spawnObject(type, index - 1, z, row.health,
         Boolean(row.recovery && type === AMMO), fragile);
       if (type === SCRAP) object.scrapRow = row;
       if (fragile) this.fragile = object;

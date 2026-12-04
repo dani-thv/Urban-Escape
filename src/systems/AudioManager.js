@@ -778,7 +778,7 @@ export class AudioManager {
     this.playImpactTone(shared.sfxBus, ctx.currentTime, 1150, 900, 0.85, 0.12, ring, 1.3);
   }
 
-  playPistolCue(cue) {
+  playPistolCue(cue, weapon = 'pistol') {
     const ctx = shared.ctx;
     if (!ctx) return;
     const time = ctx.currentTime;
@@ -791,8 +791,16 @@ export class AudioManager {
     };
     switch (cue) {
       case 'fire':
-        noise(time, 1650, 360, 0.13, 0.18);
-        this.playImpactTone(output, time, 106, 48, 0.09, 0.13);
+        if (weapon === 'smg') {
+          noise(time, 2180, 620, 0.065, 0.10);
+          this.playImpactTone(output, time, 145, 63, 0.05, 0.075);
+        } else if (weapon === 'shotgun') {
+          noise(time, 1150, 235, 0.19, 0.22);
+          this.playImpactTone(output, time, 82, 31, 0.14, 0.18);
+        } else {
+          noise(time, 1650, 360, 0.13, 0.18);
+          this.playImpactTone(output, time, 106, 48, 0.09, 0.13);
+        }
         break;
       case 'reload':
         noise(time, 1100, 530, 0.09, 0.10);

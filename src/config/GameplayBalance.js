@@ -22,7 +22,7 @@ export const MONSTER_CONFIG = {
 
 export const ECONOMY = {
   health: { max: 100, obstacle: 25, car: 30, fall: 40, drink: 25, impactGrace: 0.40 },
-  ammo: { cylinder: 6, reserve: 18, box: 6, damage: 25, shotDrag: 0.12, shotDragTime: 0.28 },
+  ammo: { carry: 24, box: 6, shotDragTime: 0.28 },
   scrap: { firstHealth: 50, healthStep: 25, maxHealth: 150, firstSecond: 22, minSecondsBetween: 12 },
   drinkSpacing: 4.5,
   ammoSpacing: 4,
@@ -45,7 +45,10 @@ export const CARD_CONFIG = {
   rarity: { common: 8, uncommon: 4, rare: 2 },
   passives: {
     ammo: { max: 3, step: 6, rarity: 'common' },
-    cadence: { max: 3, step: 0.10, rarity: 'uncommon' },
+    cadence: { max: 4, step: 0.10, rarity: 'uncommon' },
+    damage: { max: 3, step: 0.20, rarity: 'rare' },
+    handling: { max: 3, step: 0.20, rarity: 'uncommon' },
+    reload: { max: 3, step: 0.12, rarity: 'uncommon' },
     stride: { max: 3, step: 0.04, rarity: 'uncommon' },
     armor: { max: 3, step: 0.08, rarity: 'rare' },
     luck: { max: 3, step: 0.25, rarity: 'uncommon' }
@@ -61,6 +64,20 @@ export const CARD_CONFIG = {
       scrapPhaseLevel: 4
     },
     nail: { rarity: 'uncommon', duration: [2, 2, 3], cooldown: [28, 22, 22] }
+  }
+};
+
+export const WEAPONS = {
+  pistol: { name: 'Pistola', capacity: 6, interval: 0.38, reload: 1.18, drag: 0.14, damage: 25 },
+  smg: {
+    name: 'SMG Aguamarina', rarity: 'uncommon', capacity: 12, interval: 0.105, reload: 1.48,
+    drag: 0.11, damage: 22, farDamage: 10, fullRange: 540, range: 2450, aimRange: 1760, automatic: true,
+    details: 'Automática. Pierde daño con la distancia'
+  },
+  shotgun: {
+    name: 'Escopeta recortada', rarity: 'uncommon', capacity: 2, interval: 0.46, reload: 1.70,
+    drag: 0.22, damage: 84, farDamage: 24, fullRange: 800, range: 1300, aimRange: 800,
+    details: 'Dos cartuchos. Máximo daño de cerca'
   }
 };
 

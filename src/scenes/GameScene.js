@@ -100,7 +100,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (!this.underground && this.chaseSystem.elapsedTime >= this.upgrades.nextOffer &&
         this.spawnerSystem.offerSafe(this.chaseSystem.playerSpeed, this.upgrades.timeScale) &&
-        this.upgrades.startOffer(this.chaseSystem.elapsedTime)) {
+        this.upgrades.startOffer(this.chaseSystem.elapsedTime, this.spawnerSystem.reservedShots === 0)) {
       this.openRunOverlay(false);
       return;
     }
@@ -122,7 +122,7 @@ export class GameScene extends Phaser.Scene {
 
     // 2. Update Player Entity & Movement
     this.playerState.update(deltaSeconds, this.chaseSystem.playerSpeed, actions);
-    this.pistol.update(deltaSeconds, actions, () => this.firePistol(), cue => this.audioManager.playPistolCue(cue),
+    this.pistol.update(deltaSeconds, actions, () => this.firePistol(), cue => this.audioManager.playPistolCue(cue, this.pistol.id),
       this.upgrades.handsBusy, () => this.spawnerSystem.canFire(this.pistolTarget()));
 
     // 3. Update Chase & Hazard Mechanics
@@ -374,10 +374,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   firePistol() {
-    this.audioManager.playPistolCue('fire');
+    this.audioManager.playPistolCue('fire', this.pistol.id);
     const target = this.pistolTarget();
-    if (target) {
-      const broken = target.shoot();
+    const damage = target ? this.pistol.damageAt(target.z) : 0;
+    if (damage > 0) {
+      const broken = target.shoot(damage);
       this.audioManager.playPistolCue(broken ? 'collapse' : target.fragile ? 'hit' : 'metal');
     }
   }
