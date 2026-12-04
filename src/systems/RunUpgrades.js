@@ -2,7 +2,7 @@ import { CARD_CONFIG as CARDS, ECONOMY } from '../config/GameplayBalance.js';
 import { createRunRandom, debugRun, weightedPick } from './SegmentPlanner.js';
 
 const PASSIVE_NAMES = {
-  ammo: 'Bolsillos de munición', cadence: 'Cadencia', stride: 'Zancada', armor: 'Resistencia'
+  ammo: 'Bolsillos de munición', cadence: 'Cadencia', stride: 'Zancada', armor: 'Resistencia', luck: 'Suerte'
 };
 const percent = ratio => Math.round(ratio * 100);
 const PASSIVES = Object.fromEntries(Object.entries(CARDS.passives).map(([id, config]) => [id, {
@@ -11,7 +11,8 @@ const PASSIVES = Object.fromEntries(Object.entries(CARDS.passives).map(([id, con
     ammo: `+${config.step} al máximo y a la reserva`,
     cadence: `−${percent(config.step)} % al intervalo entre disparos`,
     stride: `+${percent(config.step)} % de velocidad en la calle`,
-    armor: `−${percent(config.step)} % de daño a la salud`
+    armor: `−${percent(config.step)} % de daño a la salud`,
+    luck: 'Favorece cartas raras y suministros que necesitas'
   }[id]
 }]));
 const { sande, mask, injection, nail } = CARDS.tools;
@@ -36,7 +37,8 @@ export const TOOL_CARDS = {
     ...injection,
     name: 'Inyección alienígena',
     details: [`Parry de ${injection.duration[0]} s. Cuesta ${injection.healthCost[0]} HP`,
-      `Enfriamiento de ${injection.cooldown[1]} s`, `La inyección cuesta ${injection.healthCost[2]} HP`]
+      `Enfriamiento de ${injection.cooldown[1]} s`, `La inyección cuesta ${injection.healthCost[2]} HP`,
+      'Atraviesa chatarra durante el parry']
   },
   nail: {
     ...nail,
@@ -49,13 +51,16 @@ export const TOOL_CARDS = {
 };
 
 const SUPPLIES = {
-  heal: { name: 'Primeros auxilios', details: `Recupera ${ECONOMY.health.drink} HP`, type: 'salud' },
-  bullets: { name: 'Caja de balas', details: `Añade ${ECONOMY.ammo.box} balas a la reserva`, type: 'munición' },
-  respite: { name: 'Un respiro', details: `Aumenta en ${ECONOMY.supply.respiteLead} la distancia a LNX`, type: 'distancia' }
+  heal: { name: 'Primeros auxilios', details: `Recupera ${ECONOMY.health.drink} HP` },
+  bullets: { name: 'Caja de balas', details: `Añade ${ECONOMY.ammo.box} balas a la reserva` },
+  respite: { name: 'Un respiro', details: `Aumenta en ${ECONOMY.supply.respiteLead} la distancia a LNX` },
+  reroll: {
+    name: 'Otra oportunidad', details: `+${CARDS.rerollReward.amount} reroll para esta partida`,
+    rarity: CARDS.rerollReward.rarity
+  }
 };
 
 export const OFFER_SECONDS = CARDS.decisionTime;
-export const OFFER_REROLLS = CARDS.rerolls;
 export const TOOL_HAND_SECONDS = { mask: 0.66, injection: 0.63, nail: 0.83 };
 export const MASK_BREATH_SECONDS = 2.25;
 export const NAIL_RECOVERY_SECONDS = 0.86;
@@ -64,9 +69,10 @@ export class RunUpgrades {
   constructor(pistol, chase) {
     this.pistol = pistol;
     this.chase = chase;
-    this.levels = { ammo: 0, cadence: 0, stride: 0, armor: 0 };
+    this.levels = Object.fromEntries(Object.keys(PASSIVES).map(id => [id, 0]));
     this.tools = Array(5).fill(null);
     this.nextOffer = CARDS.interval;
+    this.rerolls = CARDS.startingRerolls;
     this.offer = null;
     this.nailRecovery = 0;
     this.timeToolLockout = 0;
@@ -74,8 +80,10 @@ export class RunUpgrades {
   }
 
   get streetSpeed() { return 1 + this.levels.stride * PASSIVES.stride.step; }
+  get luck() { return this.levels.luck * PASSIVES.luck.step; }
   get timeScale() { return this.activeTool('sande') ? sande.timeScale : 1; }
   get parrying() { return Boolean(this.activeTool('injection')); }
+  get canPhaseScrap() { return (this.activeTool('injection')?.level ?? 0) >= injection.scrapPhaseLevel; }
   get protectedFromFissures() { return Boolean(this.activeTool('nail')); }
   get handsBusy() {
     return this.nailRecovery > 0 || this.tools.some(tool => tool?.active > 0 &&
@@ -94,7 +102,7 @@ export class RunUpgrades {
   startOffer(elapsedSeconds) {
     if (this.offer || elapsedSeconds < this.nextOffer) return false;
     this.nextOffer = elapsedSeconds + CARDS.interval;
-    this.offer = { cards: this.draw(), rerolls: OFFER_REROLLS };
+    this.offer = { cards: this.draw() };
     this.logOffer('oferta');
     return true;
   }
@@ -105,21 +113,17 @@ export class RunUpgrades {
       const equipped = this.tools.find(tool => tool?.id === id);
       return equipped ? equipped.level < TOOL_CARDS[id].duration.length : this.tools.includes(null);
     });
-    const supplies = Object.keys(SUPPLIES);
-    const buckets = [passive, tools, supplies].filter(bucket => bucket.length);
+    const pool = [...passive, ...tools, ...Object.keys(SUPPLIES)];
+    const fresh = pool.filter(id => !previous.includes(id));
+    if (!fresh.length) return null;
     const ids = [];
-    for (const bucket of buckets) {
-      const fresh = bucket.filter(id => !previous.includes(id));
-      const choices = fresh.length ? fresh : bucket;
-      ids.push(weightedPick(choices, id => this.cardWeight(id), this.random));
-    }
     while (ids.length < 3) {
-      // Exhausted upgrades yield different resources instead of repeated card types.
-      const choices = supplies.filter(id => !ids.includes(id));
-      const fresh = choices.filter(id => !previous.includes(id));
-      ids.push(weightedPick(fresh.length ? fresh : choices, id => this.cardWeight(id), this.random));
+      const choices = fresh.length ? fresh : pool;
+      const id = weightedPick(choices, candidate => this.cardWeight(candidate), this.random);
+      ids.push(id);
+      pool.splice(pool.indexOf(id), 1);
+      if (fresh.length) fresh.splice(fresh.indexOf(id), 1);
     }
-    if (previous.length && ids.every(id => previous.includes(id))) return null;
     for (let i = ids.length - 1; i > 0; i--) {
       const other = Math.floor(this.random() * (i + 1));
       [ids[i], ids[other]] = [ids[other], ids[i]];
@@ -139,14 +143,27 @@ export class RunUpgrades {
   }
 
   cardWeight(id) {
-    const unlockOrUpgrade = TOOL_CARDS[id] ?? PASSIVES[id];
-    if (unlockOrUpgrade) return CARDS.rarity[unlockOrUpgrade.rarity];
+    const rarity = (TOOL_CARDS[id] ?? PASSIVES[id] ?? SUPPLIES[id]).rarity;
+    if (rarity) {
+      const boost = rarity === 'rare' ? this.luck : rarity === 'uncommon' ? this.luck / 2 : 0;
+      return CARDS.rarity[rarity] * (1 + boost);
+    }
     const { criticalHealth, lowHealth, lowAmmo, healthWeights, ammoWeights,
       respiteWeight, respiteDangerWeight } = ECONOMY.supply;
-    if (id === 'heal') return healthWeights[this.chase.health <= criticalHealth ? 0 : this.chase.health <= lowHealth ? 1 : 2];
-    if (id === 'bullets') return ammoWeights[this.pistol.rounds + this.pistol.reserve <= lowAmmo ? 0 :
-      this.pistol.reserve < this.pistol.reserveCapacity ? 1 : 2];
-    return respiteWeight + respiteDangerWeight * this.chase.getMonsterDangerRatio();
+    if (id === 'heal') {
+      const base = healthWeights[2];
+      const target = this.chase.health <= criticalHealth ? healthWeights[0] :
+        this.chase.health <= lowHealth ? healthWeights[1] : base;
+      return base + (target - base) * this.luck;
+    }
+    if (id === 'bullets') {
+      const base = ammoWeights[2];
+      const target = this.pistol.reserve >= this.pistol.reserveCapacity ? base :
+        this.pistol.rounds + this.pistol.reserve <= lowAmmo ? ammoWeights[0] : ammoWeights[1];
+      return base + (target - base) * this.luck;
+    }
+    const danger = Math.max(0, 2 * this.chase.getMonsterDangerRatio() - 1);
+    return respiteWeight + respiteDangerWeight * danger * this.luck;
   }
 
   logOffer(event) {
@@ -154,16 +171,18 @@ export class RunUpgrades {
       cards: this.offer.cards.map(({ id, level, rarity }) => ({ id, level, rarity })),
       lead: this.chase.monsterDistance,
       health: this.chase.health,
-      ammo: this.pistol.rounds + this.pistol.reserve
+      ammo: this.pistol.rounds + this.pistol.reserve,
+      luck: this.levels.luck,
+      rerolls: this.rerolls
     });
   }
 
   reroll() {
-    if (!this.offer?.rerolls) return false;
+    if (!this.offer || this.rerolls <= 0) return false;
     const cards = this.draw(this.offer.cards.map(card => card.id));
     if (!cards) return false;
     this.offer.cards = cards;
-    this.offer.rerolls--;
+    this.rerolls--;
     this.logOffer('reroll');
     return true;
   }
@@ -186,6 +205,7 @@ export class RunUpgrades {
     if (id === 'heal') this.chase.heal();
     if (id === 'bullets') this.pistol.collect();
     if (id === 'respite') this.chase.increaseLead(ECONOMY.supply.respiteLead);
+    if (id === 'reroll') this.rerolls += CARDS.rerollReward.amount;
   }
 
   activate(index, underground) {

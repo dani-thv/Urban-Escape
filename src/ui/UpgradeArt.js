@@ -10,9 +10,11 @@ const ICONS = {
   cadence: ['...a...', '..a....', '.aaaa..', '..aa...', '..a....', '.a.....', 's......'],
   stride: ['...aa..', '...as..', '..aas..', '..ass..', '.aassaa', '.aaaaaa', '.ssssss'],
   armor: ['.aaaaa.', 'aasasaa', 'aasasaa', 'aasasaa', '.asasa.', '..asa..', '...a...'],
+  luck: ['.aaaaa.', 'aaaaaaa', 'aasasaa', 'aaasaaa', 'aasasaa', 'aaaaaaa', '.sssss.'],
   heal: ['.aaaaa.', 'aasasaa', 'asssssa', 'aasasaa', 'aasasaa', '.aaaaa.', '.sssss.'],
   bullets: ['.aaaaa.', 'a.a.a.a', 'a.s.s.a', 'aaaaaaa', 'asssssa', 'aaaaaaa', '.sssss.'],
   respite: ['a......', '.aa....', '..aa...', '...aaaa', '..aa...', '.aa....', 'a......'],
+  reroll: ['..aaa..', '.a...a.', 'a....aa', 'a...aaa', 'a......', '.a...a.', '..aaa..'],
   body: [
     '...aaa...', '..aaaaa..', '..asasa..', '...sss...', '..aaaaa..', '.aasaasa.',
     'aasassaaa', 'aasasssaa', 'aasaaasaa', '.asaaasa.', '..aasss..', '..aa.aa..',

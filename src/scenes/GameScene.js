@@ -37,7 +37,7 @@ export class GameScene extends Phaser.Scene {
     this.pistol = new Pistol();
     this.upgrades = new RunUpgrades(this.pistol, this.chaseSystem);
     this.maskBreathCycle = -1;
-    this.spawnerSystem = new SpawnerSystem(this, this.chaseSystem, this.pistol);
+    this.spawnerSystem = new SpawnerSystem(this, this.chaseSystem, this.pistol, this.upgrades);
     this.inputManager = new InputManager(this);
     this.audioManager = new AudioManager(this);
     this.isGameOver = false;
@@ -126,7 +126,7 @@ export class GameScene extends Phaser.Scene {
       this.upgrades.handsBusy, () => this.spawnerSystem.canFire(this.pistolTarget()));
 
     // 3. Update Chase & Hazard Mechanics
-    const maxTravel = this.upgrades.parrying
+    const maxTravel = this.upgrades.parrying && !this.upgrades.canPhaseScrap
       ? this.spawnerSystem.travelBeforeScrap(Math.round(this.playerState.playerX / GAME_CONSTANTS.LANE_WIDTH))
       : Infinity;
     const worldDelta = this.chaseSystem.update(deltaSeconds * this.upgrades.timeScale,
@@ -316,9 +316,12 @@ export class GameScene extends Phaser.Scene {
 
       if (obj.type === SCRAP) {
         if (obj.consumeArrivalSound()) this.audioManager.playPistolCue('arrival');
-        if (obj.intact && obj.reaches(lane) && !this.upgrades.parrying) {
-          this.triggerGameOver('scrap');
-          return;
+        if (obj.intact && !obj.scrapRow.bypassed && obj.reaches(lane)) {
+          if (this.upgrades.canPhaseScrap) obj.scrapRow.bypassed = true;
+          else if (!this.upgrades.parrying) {
+            this.triggerGameOver('scrap');
+            return;
+          }
         }
         continue;
       }
@@ -363,7 +366,7 @@ export class GameScene extends Phaser.Scene {
     const lane = Math.round(this.playerState.playerX / GAME_CONSTANTS.LANE_WIDTH);
     let target = null;
     for (const object of this.spawnerSystem.getActiveObjects()) {
-      if (!object.intact || object.laneIndex !== lane || object.z > GAME_CONSTANTS.SCRAP_SPAWN_Z ||
+      if (!object.intact || object.scrapRow.bypassed || object.laneIndex !== lane || object.z > GAME_CONSTANTS.SCRAP_SPAWN_Z ||
         object.z < GAME_CONSTANTS.DESPAWN_Z) continue;
       if (!target || object.z < target.z) target = object;
     }

@@ -6,7 +6,7 @@ import { RoadHole, ROAD_HOLE } from '../entities/RoadHole.js';
 import { AMMO, SCRAP, StreetSupply } from '../entities/StreetSupply.js';
 import { barricadeAimSeconds } from './Pistol.js';
 import { routesFor } from './SegmentRules.js';
-import { createRunRandom, currentPhase, debugRun, SegmentPlanner } from './SegmentPlanner.js';
+import { createRunRandom, currentPhase, debugRun, SegmentPlanner, weightedPick } from './SegmentPlanner.js';
 
 const STREET_LEAD = LEVEL.streetSpawnDepth - WORLD.COLLISION_Z_THRESHOLD;
 const SCRAP_LEAD = WORLD.SCRAP_SPAWN_Z - WORLD.COLLISION_Z_THRESHOLD;
@@ -18,10 +18,11 @@ const OBJECT_FOR_CELL = {
 };
 
 export class SpawnerSystem {
-  constructor(scene, chaseSystem, pistol) {
+  constructor(scene, chaseSystem, pistol, upgrades) {
     this.scene = scene;
     this.chaseSystem = chaseSystem;
     this.pistol = pistol;
+    this.upgrades = upgrades;
     this.activeObjects = [];
     this.pools = {};
     for (const type of Object.values(OBJECT_FOR_CELL)) this.pools[type] = [];
@@ -92,7 +93,7 @@ export class SpawnerSystem {
   }
 
   get reservedShots() {
-    const approaching = this.fragile?.intact && this.fragile.z >= WORLD.DESPAWN_Z
+    const approaching = this.fragile?.intact && !this.fragile.scrapRow.bypassed && this.fragile.z >= WORLD.DESPAWN_Z
       ? Math.ceil(this.fragile.health / ECONOMY.ammo.damage) : 0;
     return approaching + this.pending.reduce((sum, row) => sum + row.shots, 0);
   }
@@ -102,7 +103,7 @@ export class SpawnerSystem {
   }
 
   travelBeforeScrap(lane) {
-    const gate = this.activeObjects.find(object => object.type === SCRAP && object.intact &&
+    const gate = this.activeObjects.find(object => object.type === SCRAP && object.intact && !object.scrapRow.bypassed &&
       object.laneIndex === lane && object.z >= WORLD.DESPAWN_Z);
     return gate ? Math.max(0, gate.z - WORLD.COLLISION_Z_THRESHOLD - 1) : Infinity;
   }
@@ -200,8 +201,9 @@ export class SpawnerSystem {
     const since = kind => (row.at - this.lastSupply[kind]) / peak;
     const roomForAmmo = this.pistol.reserveCapacity - this.pistol.reserve;
     const health = this.chaseSystem.health;
-    const { criticalHealth, lowHealth, lowAmmo, healthChance, ammoChance, shortcutChance } = ECONOMY.supply;
-    const canHeal = health <= lowHealth && since('heal') >= ECONOMY.drinkSpacing;
+    const { criticalHealth, lowHealth, lowAmmo, healthChance, ammoChance, shortcutChance,
+      noPickupWeight } = ECONOMY.supply;
+    const canHeal = health < ECONOMY.health.max && since('heal') >= ECONOMY.drinkSpacing;
     const canAmmo = roomForAmmo >= ECONOMY.ammo.box && since('ammo') >= ECONOMY.ammoSpacing;
     const recovery = canAmmo && this.ammo < ECONOMY.ammo.cylinder;
     for (const [lane, cell] of row.cells.entries()) {
@@ -217,14 +219,22 @@ export class SpawnerSystem {
     if (row.shots) return;
     const clear = [0, 1, 2].filter(lane => row.cells[lane] === 'clear' || (recovery && row.cells[lane] === 'heal'));
     if (!clear.length) return;
-    const chance = this.random();
-    let supply = null;
-    if (recovery || (canAmmo && this.ammo <= lowAmmo && chance < ammoChance.low)) supply = 'ammo';
-    else if (canHeal && chance < (health <= criticalHealth ? healthChance.critical : rest ? healthChance.rest : healthChance.street)) supply = 'heal';
-    else if (canAmmo && chance < (rest ? ammoChance.rest : ammoChance.street)) supply = 'ammo';
-    else if (!scrapSegment && since('shortcut') >= MONSTER.shortcut.cooldown &&
-        chance > 1 - (rest ? shortcutChance.rest : shortcutChance.street)) supply = 'shortcut';
-    if (!supply) return;
+    const pace = rest ? 'rest' : 'street';
+    const luck = this.upgrades.luck;
+    const weights = { none: noPickupWeight[pace] };
+    if (canHeal) {
+      const need = Math.min(1, Math.max(0, (lowHealth - health) / (lowHealth - criticalHealth)));
+      weights.heal = healthChance[pace] + (healthChance.critical - healthChance[pace]) * need * luck;
+    }
+    if (canAmmo) {
+      weights.ammo = ammoChance[pace] + (this.ammo <= lowAmmo ? (ammoChance.low - ammoChance[pace]) * luck : 0);
+    }
+    if (!scrapSegment && since('shortcut') >= MONSTER.shortcut.cooldown) {
+      const danger = Math.max(0, 2 * this.chaseSystem.getMonsterDangerRatio() - 1);
+      weights.shortcut = shortcutChance[pace] + shortcutChance.dangerBonus * danger * luck;
+    }
+    const supply = recovery ? 'ammo' : weightedPick(Object.keys(weights), type => weights[type], this.random);
+    if (supply === 'none') return;
     row.cells[clear[Math.floor(this.random() * clear.length)]] = supply;
     row.recovery = recovery;
     this.lastSupply[supply] = row.at;
@@ -240,6 +250,7 @@ export class SpawnerSystem {
       const fragile = cell === 'fragile';
       const object = this.spawnObject(type, index - 1, z, row.shots * ECONOMY.ammo.damage,
         Boolean(row.recovery && type === AMMO), fragile);
+      if (type === SCRAP) object.scrapRow = row;
       if (fragile) this.fragile = object;
     });
   }

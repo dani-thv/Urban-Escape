@@ -90,9 +90,11 @@ export class RunOverlay extends Phaser.Scene {
       `Velocidad en calle    +${levels.stride * 4} %`,
       `Intervalo de disparo  ${levels.cadence ? '−' : ''}${levels.cadence * 10} %`,
       `Daño recibido         ${levels.armor ? '−' : ''}${levels.armor * 8} %`,
-      `Munición              ${pistol.rounds}/6  +  ${pistol.reserve}/${pistol.reserveCapacity}`
+      `Munición              ${pistol.rounds}/6  +  ${pistol.reserve}/${pistol.reserveCapacity}`,
+      `Suerte                Nivel ${levels.luck}`,
+      `Rerolls restantes     ${this.upgrades.rerolls}`
     ];
-    this.statsText = this.text(-178, -77, stats.join('\n'), 17, { align: 'left', lineSpacing: 12 }).setOrigin(0, 0.5);
+    this.statsText = this.text(-178, -60, stats.join('\n'), 17, { align: 'left', lineSpacing: 8 }).setOrigin(0, 0.5);
     this.toolLabels = tools.map(tool => tool
       ? this.text(0, 0, `${TOOL_CARDS[tool.id].name}\nNivel ${tool.level}`, 13, { wordWrap: { width: 95 } })
       : null);
@@ -103,7 +105,7 @@ export class RunOverlay extends Phaser.Scene {
     const { figure, portrait } = this;
     figure.clear();
     drawUpgradeIcon(figure, 'body', portrait ? 0 : -287, portrait ? -176 : -9, portrait ? 10 : 12);
-    this.statsText.setPosition(portrait ? -176 : -178, portrait ? 30 : -77);
+    this.statsText.setPosition(portrait ? -176 : -178, portrait ? 30 : -60);
     this.statsExit.setY(portrait ? 307 : 177);
     for (let i = 0; i < this.upgrades.tools.length; i++) {
       const x = portrait ? (i - 2) * 79 : -145 + i * 110;
@@ -153,7 +155,7 @@ export class RunOverlay extends Phaser.Scene {
       view.name.setText(card.name);
       view.description.setText(card.details);
     });
-    this.rerollButton.setLabel(`[R] Reroll  ${this.upgrades.offer.rerolls}/3`);
+    this.rerollButton.setLabel(`[R] Rerolls restantes  ${this.upgrades.rerolls}`);
     this.renderCards();
   }
 
@@ -191,7 +193,7 @@ export class RunOverlay extends Phaser.Scene {
   reroll() {
     if (this.closed) return;
     if (!this.upgrades.reroll()) {
-      this.rerollButton.setLabel(this.upgrades.offer.rerolls ? 'Sin cartas nuevas' : 'Sin rerolls');
+      this.rerollButton.setLabel(this.upgrades.rerolls ? 'Sin cartas nuevas' : 'Sin rerolls');
       return;
     }
     this.audio.playUiMove();

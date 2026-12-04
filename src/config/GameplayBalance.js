@@ -28,24 +28,27 @@ export const ECONOMY = {
   ammoSpacing: 4,
   supply: {
     criticalHealth: 40, lowHealth: 75, lowAmmo: 10, respiteLead: 20,
-    healthWeights: [12, 8, 1], ammoWeights: [10, 5, 1], respiteWeight: 2, respiteDangerWeight: 8,
+    healthWeights: [12, 8, 3], ammoWeights: [10, 5, 3], respiteWeight: 2, respiteDangerWeight: 8,
     healthChance: { critical: 0.80, rest: 0.52, street: 0.32 },
     ammoChance: { low: 0.58, rest: 0.28, street: 0.17 },
-    shortcutChance: { rest: 0.32, street: 0.21 }
+    shortcutChance: { rest: 0.32, street: 0.21, dangerBonus: 0.24 },
+    noPickupWeight: { rest: 0.30, street: 0.45 }
   }
 };
 
 export const CARD_CONFIG = {
   interval: 15,
   decisionTime: 10,
-  rerolls: 3,
+  startingRerolls: 3,
+  rerollReward: { amount: 1, rarity: 'rare' },
   timeToolLockout: 2,
   rarity: { common: 8, uncommon: 4, rare: 2 },
   passives: {
     ammo: { max: 3, step: 6, rarity: 'common' },
     cadence: { max: 3, step: 0.10, rarity: 'uncommon' },
     stride: { max: 3, step: 0.04, rarity: 'uncommon' },
-    armor: { max: 3, step: 0.08, rarity: 'rare' }
+    armor: { max: 3, step: 0.08, rarity: 'rare' },
+    luck: { max: 3, step: 0.25, rarity: 'uncommon' }
   },
   tools: {
     sande: { rarity: 'rare', duration: [2.5, 3.5, 3.5], cooldown: [32, 32, 26], timeScale: 0.50 },
@@ -53,7 +56,10 @@ export const CARD_CONFIG = {
       rarity: 'uncommon', duration: [12, 12, 16, 16], cooldown: [26, 26, 26, 26],
       fallMultiplier: 0.5, tunnelSpeed: [1.12, 1.20, 1.20, 1.20], extraHitLevel: 4
     },
-    injection: { rarity: 'rare', duration: [1, 1, 1], cooldown: [34, 27, 27], healthCost: [12, 12, 8] },
+    injection: {
+      rarity: 'rare', duration: [1, 1, 1, 1], cooldown: [34, 27, 27, 27], healthCost: [12, 12, 8, 8],
+      scrapPhaseLevel: 4
+    },
     nail: { rarity: 'uncommon', duration: [2, 2, 3], cooldown: [28, 22, 22] }
   }
 };
