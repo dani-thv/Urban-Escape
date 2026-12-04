@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Manual de Usuario — Escape LNX</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 18mm 18mm 20mm 18mm;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      color: #1c1819;
+      background: #ffffff;
+      line-height: 1.55;
+      font-size: 10.5pt;
+      margin: 0;
+    }
+    h1, h2, h3 {
+      font-family: Consolas, 'Courier New', monospace;
+      color: #5c2422;
+      margin-top: 1.2em;
+      margin-bottom: 0.4em;
+    }
+    h1 { font-size: 20pt; border-bottom: 3px solid #823c38; padding-bottom: 6px; }
+    h2 { font-size: 14pt; border-left: 4px solid #d89b48; padding-left: 8px; }
+    h3 { font-size: 11.5pt; color: #3c262b; }
+    p { margin: 0.5em 0; }
+    ul, ol { margin: 0.4em 0 0.8em 1.4em; }
+    li { margin-bottom: 0.25em; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 10px 0 14px 0;
+      font-size: 9.5pt;
+    }
+    th, td {
+      border: 1px solid #d4c8c4;
+      padding: 6px 8px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #261a1b;
+      color: #f3eadb;
+      font-family: Consolas, 'Courier New', monospace;
+    }
+    tr:nth-child(even) td { background: #faf7f5; }
+    code, kbd {
+      font-family: Consolas, 'Courier New', monospace;
+      background: #f0e8e4;
+      padding: 1px 5px;
+      border-radius: 3px;
+      font-size: 9.2pt;
+      border: 1px solid #d4c8c4;
+    }
+    .cover {
+      page-break-after: always;
+      text-align: center;
+      padding-top: 40px;
+    }
+    .cover img {
+      width: 100%;
+      max-width: 620px;
+      border: 3px solid #261a1b;
+      margin-bottom: 24px;
+    }
+    .cover-title {
+      font-family: Consolas, 'Courier New', monospace;
+      font-size: 32pt;
+      font-weight: bold;
+      color: #261a1b;
+      margin: 12px 0 4px 0;
+    }
+    .cover-sub {
+      font-size: 14pt;
+      color: #823c38;
+      margin-bottom: 40px;
+    }
+    .cover-meta {
+      margin-top: 80px;
+      font-size: 10pt;
+      color: #5a4d50;
+      border-top: 1px solid #d4c8c4;
+      padding-top: 14px;
+    }
+    .toc { page-break-after: always; }
+    .toc ul { list-style: none; padding-left: 0; margin-left: 0; }
+    .toc li { padding: 4px 0; border-bottom: 1px dotted #d4c8c4; }
+    .page-break { page-break-before: always; }
+    .tip-box {
+      background: #faf5ef;
+      border-left: 4px solid #d89b48;
+      padding: 8px 12px;
+      margin: 10px 0;
+      font-size: 9.8pt;
+    }
+    .figure {
+      margin: 14px 0;
+      padding: 10px;
+      border: 1px solid #d4c8c4;
+      background: #fcfbfa;
+      page-break-inside: avoid;
+    }
+    .figure-num { font-weight: bold; font-size: 10pt; margin-bottom: 2px; }
+    .figure-title { font-style: italic; font-size: 10pt; margin-bottom: 8px; color: #3c262b; }
+    .figure-placeholder {
+      background: #1a1214;
+      color: #d9cfc1;
+      font-family: Consolas, 'Courier New', monospace;
+      font-size: 9pt;
+      padding: 28px 12px;
+      text-align: center;
+      border: 1px dashed #823c38;
+    }
+    .figure-note { font-size: 8.8pt; color: #5a4d50; margin-top: 6px; }
+  </style>
+</head>
+<body>
+
+  <!-- 1. PORTADA -->
+  <div class="cover">
+    <img src="banner.svg" alt="Banner de Escape LNX" />
+    <div class="cover-title">MANUAL DE USUARIO</div>
+    <div class="cover-sub">Guía completa de supervivencia para Escape LNX</div>
+    <p><strong>Versión del juego:</strong> 1.0.0</p>
+    <p><strong>Plataforma:</strong> Navegador Web (PC)</p>
+    <div class="cover-meta">
+      <p><strong>Autor / Desarrollador:</strong> [AUTOR]</p>
+      <p><strong>Año de publicación:</strong> [AÑO]</p>
+    </div>
+  </div>
+
+  <!-- 2. ÍNDICE -->
+  <div class="toc">
+    <h1>Índice</h1>
+    <ul>
+      <li>1. Qué es Escape LNX y cuál es el objetivo</li>
+      <li>2. Cómo empezar desde el menú principal</li>
+      <li>3. Controles básicos y personalización</li>
+      <li>4. Lo que ves en pantalla (HUD)</li>
+      <li>5. Obstáculos y cómo superarlos</li>
+      <li>6. Enemigos del camino</li>
+      <li>7. Armas, munición, recarga y pistola dorada</li>
+      <li>8. El Subsuelo</li>
+      <li>9. Cartas de mejora y herramientas</li>
+      <li>10. El Jefe y el modo infinito</li>
+      <li>11. Consejos para principiantes</li>
+      <li>12. Logros y Almanaque</li>
+      <li>13. Preguntas frecuentes y solución de problemas</li>
+      <li>14. Referencias</li>
+    </ul>
+  </div>
+
+  <!-- 3. QUÉ ES EL JUEGO -->
+  <h1>1. Qué es Escape LNX y cuál es el objetivo</h1>
+  <p><strong>Escape LNX</strong> es un juego de terror y acción en primera persona con estética <em>pixel art</em>. Corres por una avenida oscura dividida en <strong>3 carriles</strong> mientras una entidad llamada <strong>LNX</strong> te persigue sin descanso.</p>
+  <p>Tu objetivo es <strong>llegar lo más lejos posible</strong> sin que LNX te alcance ni quedarte sin salud. Por el camino tendrás que esquivar obstáculos, enfrentarte a criaturas hostiles, elegir cartas de mejora y sobrevivir a los encuentros con el jefe <strong>Homúnculo</strong>.</p>
+
+  <!-- 4. CÓMO EMPEZAR -->
+  <h1>2. Cómo empezar desde el menú principal</h1>
+  <p>Al abrir el juego verás cinco opciones principales (como se muestra en la Figura 1):</p>
+  <ul>
+    <li><strong>JUGAR:</strong> Inicia una partida normal.</li>
+    <li><strong>TUTORIAL:</strong> Modo guiado para practicar movimiento, salto, agachado, disparo y obstáculos sin riesgo.</li>
+    <li><strong>LOGROS:</strong> Muestra los <strong>45 logros</strong> disponibles y tu progreso.</li>
+    <li><strong>ALMANAQUE:</strong> Enciclopedia que registra los obstáculos, enemigos y muertes que hayas descubierto.</li>
+    <li><strong>AJUSTES:</strong> Permite configurar volumen, pantalla, calidad gráfica y controles.</li>
+  </ul>
+
+  <div class="figure">
+    <div class="figure-num">Figura 1</div>
+    <div class="figure-title">Pantalla principal de Escape LNX</div>
+    <div class="figure-placeholder">[Insertar captura: docs/screenshots/menu-principal.png]</div>
+    <div class="figure-note"><em>Nota.</em> Captura propia del juego Escape LNX (versión 1.0.0), [AÑO].</div>
+  </div>
+
+  <!-- 5. CONTROLES -->
+  <div class="page-break"></div>
+  <h1>3. Controles básicos y personalización</h1>
+  <p>Puedes jugar con <strong>teclado</strong> (y ratón opcional) o con <strong>mando (Gamepad)</strong>. Si alguna tecla no te resulta cómoda, ve a <strong>Ajustes → Controles</strong> para reasignar hasta 2 teclas por acción.</p>
+  <table>
+    <thead>
+      <tr><th>Acción</th><th>Teclado por defecto</th><th>Mando (Gamepad)</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Moverse a izquierda / derecha</td><td><kbd>A</kbd> / <kbd>D</kbd> o <kbd>←</kbd> / <kbd>→</kbd></td><td>Stick izquierdo / D-Pad</td></tr>
+      <tr><td>Saltar</td><td><kbd>W</kbd> / <kbd>↑</kbd> / <kbd>Espacio</kbd></td><td>Botón <code>A</code> / D-Pad ↑</td></tr>
+      <tr><td>Agacharse (mantener)</td><td><kbd>S</kbd> / <kbd>↓</kbd></td><td>Botón <code>B</code> / D-Pad ↓</td></tr>
+      <tr><td>Disparar</td><td><kbd>J</kbd> / Clic izquierdo</td><td>—</td></tr>
+      <tr><td>Recargar</td><td><kbd>R</kbd></td><td>—</td></tr>
+      <tr><td>Usar herramienta (ranuras 1–5)</td><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> <kbd>5</kbd></td><td>—</td></tr>
+      <tr><td>Ver estadísticas de la partida</td><td><kbd>Tab</kbd></td><td>—</td></tr>
+      <tr><td>Pausar</td><td><kbd>Esc</kbd> / <kbd>P</kbd></td><td>Botón <code>Start</code></td></tr>
+    </tbody>
+  </table>
+
+  <!-- 6. HUD -->
+  <h1>4. Lo que ves en pantalla (HUD)</h1>
+  <p>Durante la carrera, la interfaz te muestra la información esencial para sobrevivir (Figura 2):</p>
+  <ul>
+    <li><strong>Salud:</strong> Tu vida actual. Si llega a 0, termina la partida.</li>
+    <li><strong>Cercanía de LNX / Barra del jefe:</strong> Indica qué tan cerca está LNX detrás de ti. Cuando aparece el Homúnculo, esta barra muestra su vida, fase y ciclo actual.</li>
+    <li><strong>Distancia y velocidad:</strong> Metros recorridos (por ejemplo, <code>10.450 m</code>) y ritmo actual.</li>
+    <li><strong>Munición:</strong> Balas en el cargador y balas de reserva.</li>
+    <li><strong>Herramientas:</strong> Tus ranuras activas (hasta 5) con su tecla y tiempo de recarga.</li>
+  </ul>
+
+  <div class="figure">
+    <div class="figure-num">Figura 2</div>
+    <div class="figure-title">Interfaz durante la carrera en la calle de tres carriles</div>
+    <div class="figure-placeholder">[Insertar captura: docs/screenshots/carrera-calle.png]</div>
+    <div class="figure-note"><em>Nota.</em> Captura propia del juego Escape LNX (versión 1.0.0), [AÑO].</div>
+  </div>
+
+  <!-- 7. OBSTÁCULOS -->
+  <div class="page-break"></div>
+  <h1>5. Obstáculos y cómo superarlos</h1>
+  <p>La avenida está llena de peligros. Aprende a identificarlos rápido:</p>
+  <table>
+    <thead>
+      <tr><th>Obstáculo</th><th>Qué ves</th><th>Qué hacer</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>Chatarra Rodante</strong></td><td>Un coche bloqueando el carril.</td><td>Cambia de carril, destrúyelo con el <em>Martillo</em> o salta por encima con el <em>Trampolín verde</em>.</td></tr>
+      <tr><td><strong>Valla de Cuarentena</strong></td><td>Una barrera baja en el suelo.</td><td>Salta por encima o cambia de carril.</td></tr>
+      <tr><td><strong>Puesto Fantasma</strong></td><td>Un toldo o puesto alto.</td><td>Agáchate para pasar por debajo o cambia de carril.</td></tr>
+      <tr><td><strong>Muro de Escombros</strong></td><td>Barricada de tablones y metal.</td><td>Dispara a la sección frágil para abrir paso (o usa Martillo / Granada).</td></tr>
+      <tr><td><strong>Boca del Asfalto</strong></td><td>Grieta oscura con tentáculos.</td><td>Evítala cambiando de carril; si la pisas, te ralentiza y puede atraparte.</td></tr>
+      <tr><td><strong>El Pozo</strong></td><td>Un hundimiento en la calle.</td><td>Si caes dentro, entrarás al <em>Subsuelo</em>.</td></tr>
+      <tr><td><strong>Atajo de Neón</strong></td><td>Estela brillante en el carril.</td><td>Pasa por encima para ganar un impulso temporal de velocidad (+30 %).</td></tr>
+    </tbody>
+  </table>
+
+  <!-- 8. ENEMIGOS -->
+  <h1>6. Enemigos del camino</h1>
+  <ul>
+    <li><strong>El Boxeador Sin Rostro:</strong> Lanza puñetazos alternos. Agáchate para esquivarlo o abátelo a tiros.</li>
+    <li><strong>Madre Crisálida:</strong> Saco orgánico que te atrapa si lo tocas. Cambia de carril o dispara para liberarte.</li>
+    <li><strong>Cenizo:</strong> Escupe bolas de fuego que corrigen su trayectoria y causan quemadura.</li>
+    <li><strong>Cuervo de Sutura:</strong> Depredador alado que se lanza en picado para agarrarte.</li>
+    <li><strong>LNX:</strong> Tu perseguidor constante. Si chocas o te frenas demasiado, te alcanzará.</li>
+  </ul>
+
+  <!-- 9. ARMAS -->
+  <div class="page-break"></div>
+  <h1>7. Armas, munición, recarga y pistola dorada</h1>
+  <p>Empiezas cada partida con la <strong>Pistola de Servicio</strong>. Durante la carrera puedes conseguir otras armas como la <strong>SMG Aguamarina</strong> o la <strong>Escopeta Recortada</strong>.</p>
+  <ul>
+    <li><strong>Disparar y recargar:</strong> Pulsa <kbd>J</kbd> (o clic izquierdo) para disparar y <kbd>R</kbd> para recargar. Si se vacía el cargador, el arma recargará automáticamente.</li>
+    <li><strong>Distancia:</strong> Los disparos hacen más daño cuanto más cerca esté el objetivo.</li>
+    <li><strong>Pistola Dorada:</strong> Al iniciar una partida existe una <strong>probabilidad del 5 %</strong> de que tu pistola inicial aparezca en versión dorada, un detalle raro y especial.</li>
+  </ul>
+
+  <!-- 10. SUBSUELO -->
+  <h1>8. El Subsuelo</h1>
+  <p>Si caes por <strong>El Pozo</strong>, terminarás en un túnel subterráneo oscuro (Figura 3). Mientras estés abajo:</p>
+  <ul>
+    <li>Deberás esquivar obstáculos del túnel y mantener el ritmo.</li>
+    <li>Busca la <strong>escalera de salida</strong> para regresar a la superficie.</li>
+  </ul>
+
+  <div class="figure">
+    <div class="figure-num">Figura 3</div>
+    <div class="figure-title">Tramo del túnel subterráneo tras caer por El Pozo</div>
+    <div class="figure-placeholder">[Insertar captura: docs/screenshots/subsuelo.png]</div>
+    <div class="figure-note"><em>Nota.</em> Captura propia del juego Escape LNX (versión 1.0.0), [AÑO].</div>
+  </div>
+
+  <!-- 11. CARTAS Y HERRAMIENTAS -->
+  <div class="page-break"></div>
+  <h1>9. Cartas de mejora y herramientas</h1>
+  <p>Cada cierto tiempo aparecerá un menú con <strong>cartas</strong> para fortalecerte: mejoras pasivas (más daño, recarga rápida, armadura, suerte, zancada), suministros (curación, balas, respiro) y <strong>9 herramientas activables</strong> (máximo 5 ranuras):</p>
+  <table>
+    <thead>
+      <tr><th>Herramienta</th><th>Qué hace</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>Sandevistan</strong></td><td>Ralentiza el tiempo para esquivar situaciones imposibles.</td></tr>
+      <tr><td><strong>Máscara del pozo</strong></td><td>Protección especial frente a peligros del entorno.</td></tr>
+      <tr><td><strong>Inyección alienígena</strong></td><td>Impulso de combate y ruptura de obstáculos al máximo nivel.</td></tr>
+      <tr><td><strong>Uña arrancada del barro</strong></td><td>Recurso de emergencia que se recupera con el tiempo.</td></tr>
+      <tr><td><strong>Clavija</strong></td><td>Herramienta táctica para estabilizar tu posición.</td></tr>
+      <tr><td><strong>Pulmón de repuesto</strong></td><td>Aumenta tu aguante en momentos críticos.</td></tr>
+      <tr><td><strong>Martillo de demolición</strong></td><td>Destruye coches, vallas, puestos y barricadas a tu paso.</td></tr>
+      <tr><td><strong>Trampolín verde</strong></td><td>Te lanza por encima del tráfico y obstáculos.</td></tr>
+      <tr><td><strong>Granada de demolición</strong></td><td>Explosivo en área que daña aliens, barricadas y al jefe.</td></tr>
+    </tbody>
+  </table>
+
+  <!-- 12. JEFE Y MODO INFINITO -->
+  <h1>10. El Jefe y el modo infinito</h1>
+  <p>Al alcanzar los <strong>10.000 metros</strong> aparece <strong>Sujeto Cero: El Homúnculo</strong> (Figura 4). Tiene <strong>3 fases</strong>: debes esquivar sus ataques (telegrafiados con avisos visuales en los carriles) y disparar a su punto débil cuando quede expuesto.</p>
+  <p>Tras derrotarlo, la carrera continúa y el juego entra en <strong>modo infinito</strong>: el Homúnculo regresará cada <strong>10.000 metros adicionales</strong> en un nuevo <strong>Ciclo</strong> (Ciclo 2, Ciclo 3…), cada vez más rápido y agresivo, pero otorgándote una recompensa de salud, munición y cartas tras cada victoria.</p>
+
+  <div class="figure">
+    <div class="figure-num">Figura 4</div>
+    <div class="figure-title">Combate contra Sujeto Cero: El Homúnculo</div>
+    <div class="figure-placeholder">[Insertar captura: docs/screenshots/jefe-homunculo.png]</div>
+    <div class="figure-note"><em>Nota.</em> Captura propia del juego Escape LNX (versión 1.0.0), [AÑO].</div>
+  </div>
+
+  <!-- 13. CONSEJOS -->
+  <div class="page-break"></div>
+  <h1>11. Consejos para principiantes</h1>
+  <div class="tip-box">
+    <ol>
+      <li><strong>Haz el Tutorial primero:</strong> te enseña el ritmo exacto de salto y agachado.</li>
+      <li><strong>No dispares sin parar:</strong> disparar reduce ligeramente tu velocidad de carrera; úsalo cuando sea necesario.</li>
+      <li><strong>Aprovecha los Atajos de Neón:</strong> son la forma más rápida de alejar a LNX.</li>
+      <li><strong>Recarga en tramos despejados:</strong> no esperes a quedarte sin balas frente a una barricada.</li>
+      <li><strong>Combina herramientas:</strong> el <em>Sandevistan</em> o el <em>Trampolín verde</em> te salvan de patrones cerrados.</li>
+      <li><strong>Observa los avisos del jefe:</strong> nunca ataques a ciegas; espera a que su punto débil quede expuesto.</li>
+    </ol>
+  </div>
+
+  <!-- 14. LOGROS Y ALMANAQUE -->
+  <h1>12. Logros y Almanaque</h1>
+  <p>El juego cuenta con <strong>45 logros</strong> divididos entre muertes, progreso de distancia, uso de herramientas y retos especiales. Además, el <strong>Almanaque</strong> registra automáticamente cada criatura, obstáculo y causa de muerte que experimentes.</p>
+
+  <!-- 15. FAQ -->
+  <h1>13. Preguntas frecuentes y solución de problemas</h1>
+  <ul>
+    <li><strong>El juego va lento:</strong> Abre <strong>Ajustes</strong> y reduce la calidad gráfica o desactiva efectos pesados.</li>
+    <li><strong>No se oye el sonido:</strong> Haz clic dentro de la ventana del juego (los navegadores bloquean el audio hasta el primer clic) y revisa el volumen en <strong>Ajustes</strong>.</li>
+    <li><strong>¿Dónde se guarda mi progreso?</strong> En el <code>localStorage</code> de tu navegador (récord de distancia, ciclo máximo, jefes derrotados, logros, almanaque y ajustes).</li>
+  </ul>
+
+  <!-- 16. REFERENCIAS -->
+  <h1>14. Referencias</h1>
+  <p>[AUTOR]. ([AÑO]). <em>Escape LNX</em> (Versión 1.0.0) [Software de computadora]. Navegador Web (Phaser 3).</p>
+
+</body>
+</html>
