@@ -20,6 +20,11 @@ export const MONSTER_CONFIG = {
   fissure: { drag: 0.34, protectedDrag: 0.70, protectedLeadFloor: 1, damage: 34, grabTime: 1.25 }
 };
 
+export const MOVEMENT_CONFIG = {
+  crouch: { initialDrag: 0.22, maxDrag: 0.60, buildupSeconds: 2.4 },
+  jump: { chainWindow: 0.85, dragPerRepeat: 0.12, maxDrag: 0.24, landingDragSeconds: 0.30 }
+};
+
 export const ECONOMY = {
   health: { max: 100, obstacle: 25, car: 30, fall: 40, drink: 25, impactGrace: 0.40 },
   ammo: { carry: 24, box: 6, shotDragTime: 0.28 },

@@ -1,5 +1,8 @@
 import Phaser from 'phaser';
 import { GAME_CONSTANTS } from '../config/GameConfig.js';
+import { MOVEMENT_CONFIG } from '../config/GameplayBalance.js';
+
+const { crouch, jump } = MOVEMENT_CONFIG;
 
 export class PlayerState {
   constructor() {
@@ -18,6 +21,9 @@ export class PlayerState {
     this.isJumping = false;
     this.isDucking = false;
     this.duckFactor = 0;                    // Smooth transition [0, 1] for ducking
+    this.crouchTime = 0;
+    this.groundedTime = Infinity;
+    this.jumpDrag = 0;
 
     // Bobbing effect for first-person realism
     this.bobPhase = 0;
@@ -43,8 +49,18 @@ export class PlayerState {
     this.targetPlayerX = this.lane * GAME_CONSTANTS.LANE_WIDTH;
   }
 
+  get movementMultiplier() {
+    const fatigue = this.crouchTime / crouch.buildupSeconds;
+    const crouchDrag = this.isDucking ? Phaser.Math.Linear(crouch.initialDrag, crouch.maxDrag, fatigue) : 0;
+    const jumpDrag = this.isJumping || this.groundedTime < jump.landingDragSeconds ? this.jumpDrag : 0;
+    return 1 - Math.max(crouchDrag, jumpDrag);
+  }
+
   jump() {
     if (!this.isJumping && !this.isDucking) {
+      this.jumpDrag = this.groundedTime < jump.chainWindow
+        ? Math.min(jump.maxDrag, this.jumpDrag + jump.dragPerRepeat)
+        : 0;
       this.isJumping = true;
       this.jumpVelocity = GAME_CONSTANTS.JUMP_VELOCITY;
       return true;
@@ -62,6 +78,7 @@ export class PlayerState {
 
   update(deltaSeconds, playerSpeed, actions) {
     // 1. Process Actions
+    if (!this.isJumping) this.groundedTime += deltaSeconds;
     if (actions.moveLeft) {
       this.changeLane(-1);
     } else if (actions.moveRight) {
@@ -75,6 +92,8 @@ export class PlayerState {
     }
 
     this.setDucking(actions.duck);
+    const crouchDelta = this.isDucking ? deltaSeconds : -deltaSeconds;
+    this.crouchTime = Phaser.Math.Clamp(this.crouchTime + crouchDelta, 0, crouch.buildupSeconds);
 
     // 2. Lateral Smooth Interpolation (Quick snappy lane change)
     this.playerX = Phaser.Math.Linear(this.playerX, this.targetPlayerX, 1 - Math.pow(GAME_CONSTANTS.LANE_SMOOTHING, deltaSeconds));
@@ -88,6 +107,7 @@ export class PlayerState {
         this.jumpHeight = 0;
         this.jumpVelocity = 0;
         this.isJumping = false;
+        this.groundedTime = 0;
       }
     }
 

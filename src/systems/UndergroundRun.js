@@ -94,10 +94,10 @@ export class UndergroundRun {
   }
 
   advance(delta, actions, speedMultiplier, parrying) {
-    const speed = TUNNEL.speed * speedMultiplier * (this.hitAge < TUNNEL.hitSlowTime ? TUNNEL.hitSlowMultiplier : 1);
-    this.speed = speed;
-    this.player.update(delta, speed, actions);
-    this.distance += delta * speed;
+    const baseSpeed = TUNNEL.speed * speedMultiplier * (this.hitAge < TUNNEL.hitSlowTime ? TUNNEL.hitSlowMultiplier : 1);
+    this.player.update(delta, this.speed || baseSpeed, actions);
+    this.speed = baseSpeed * this.player.movementMultiplier;
+    this.distance += delta * this.speed;
     for (const obstacle of this.obstacles) {
       if (obstacle.passed || obstacle.z - this.distance > WORLD.COLLISION_Z_THRESHOLD) continue;
       obstacle.passed = true;

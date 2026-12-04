@@ -130,7 +130,7 @@ export class GameScene extends Phaser.Scene {
       ? this.spawnerSystem.travelBeforeScrap(Math.round(this.playerState.playerX / GAME_CONSTANTS.LANE_WIDTH))
       : Infinity;
     const worldDelta = this.chaseSystem.update(deltaSeconds * this.upgrades.timeScale,
-      this.pistol.speedMultiplier * this.upgrades.streetSpeed, deltaSeconds,
+      this.pistol.speedMultiplier * this.upgrades.streetSpeed * this.playerState.movementMultiplier, deltaSeconds,
       this.upgrades.protectedFromFissures, maxTravel);
 
     // 4. Update Spawner & Move World Objects

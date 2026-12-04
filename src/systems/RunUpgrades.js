@@ -16,7 +16,7 @@ const PASSIVES = Object.fromEntries(Object.entries(CARDS.passives).map(([id, con
     reload: `−${percent(config.step)} % al tiempo de recarga`,
     stride: `+${percent(config.step)} % de velocidad en la calle`,
     armor: `−${percent(config.step)} % de daño a la salud`,
-    luck: 'Favorece cartas raras y suministros que necesitas'
+    luck: `+${percent(config.step)} puntos de suerte. Favorece cartas raras y suministros útiles`
   }[id]
 }]));
 const { sande, mask, injection, nail } = CARDS.tools;

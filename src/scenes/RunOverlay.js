@@ -97,7 +97,7 @@ export class RunOverlay extends Phaser.Scene {
       `Tiempo de recarga     ${seconds(pistol.reloadSeconds)} s`,
       `Daño recibido         ${levels.armor ? '−' : ''}${levels.armor * 8} %`,
       `${pistol.profile.name.padEnd(22)}${pistol.rounds}/${pistol.capacity} + ${pistol.reserve}/${pistol.reserveCapacity}`,
-      `Suerte                Nivel ${levels.luck}`,
+      `Suerte                ${Math.round(this.upgrades.luck * 100)} %`,
       `Rerolls restantes     ${this.upgrades.rerolls}`
     ];
     this.statsText = this.text(-178, -53, stats.join('\n'), 14, { align: 'left', lineSpacing: 5 }).setOrigin(0, 0.5);
@@ -179,7 +179,7 @@ export class RunOverlay extends Phaser.Scene {
       const bob = Math.round(Math.sin(this.cardAge / 230 + i) * 3);
       const appearance = Math.min(1, this.cardAge / 220);
       drawUpgradeIcon(ink, this.upgrades.offer.cards[i].id, this.portrait ? -133 : 0,
-        (this.portrait ? 0 : -20) + bob, this.portrait ? 7 : 5, appearance);
+        (this.portrait ? 0 : -20) + bob, this.portrait ? 7 : 5, appearance, this.cardAge);
     });
   }
 
