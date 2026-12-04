@@ -107,7 +107,6 @@ También puedes generar la versión de producción con `npm run build` y previsu
 ## Documentación
 
 - 📘 **[Manual de Usuario en PDF](docs/Manual_Escape_LNX.pdf)** — Guía completa para principiantes: controles, HUD, obstáculos, armas, subsuelo, cartas, jefe y consejos.
-- 📸 **[Guía de capturas de pantalla](docs/screenshots/README.md)** — Lista de capturas para la galería en `docs/screenshots/`.
 
 ---
 
