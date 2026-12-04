@@ -11,8 +11,12 @@ export class ChaseSystem {
   reset() {
     this.elapsedTime = 0;
     this.totalDistanceMeters = 0;
-    this.health = ECONOMY.health.max;
+    this.maxHealth = ECONOMY.health.max;
+    this.health = this.maxHealth;
     this.damageMultiplier = 1;
+    this.healingMultiplier = 1;
+    this.adaptive = 0;
+    this.lastDamage = 0;
     this.monsterDistance = this.pursuit ? MONSTER.startLead : MONSTER.maxLead;
     this.lastMistake = -Infinity;
     this.nextShortcut = 0;
@@ -47,12 +51,20 @@ export class ChaseSystem {
     this.totalDistanceMeters += this.playerSpeed * advance * MONSTER.metersPerUnit;
     if (!this.pursuit) return advance;
     const leadRatio = this.monsterDistance / MONSTER.maxLead;
+    const scale = MONSTER.scaling;
+    const aging = Math.min(1, this.elapsedTime / scale.secondsToCap);
+    const clean = Math.max(0, Math.min(1, (this.elapsedTime - this.lastDamage - scale.minCleanSeconds) /
+      (scale.fullCleanSeconds - scale.minCleanSeconds)));
     const pace = MONSTER.nearPace + (MONSTER.farPace - MONSTER.nearPace) * leadRatio;
-    this.monsterSpeed = sustainableSpeed * pace +
-      this.baseSpeed * MONSTER.injuryPressure * (1 - healthRatio) * leadRatio;
+    const pressure = Math.min(scale.paceCap, pace + aging * scale.paceStep + this.adaptive * scale.powerPace +
+      clean * scale.cleanPace - (1 - healthRatio) * (1 - clean) * scale.hurtRelief);
+    this.monsterSpeed = Math.min(this.baseSpeed * scale.paceCap, sustainableSpeed * pressure +
+      this.baseSpeed * (MONSTER.injuryPressure + aging * scale.injuryStep + this.adaptive * scale.powerInjury) *
+      (1 - healthRatio) * leadRatio);
 
     const safe = this.elapsedTime - this.lastMistake > MONSTER.mistakeWindow && this.fissureTime === 0;
-    const recovery = safe ? MONSTER.recoveryRate * (1 - leadRatio) : 0;
+    const recovery = safe ? MONSTER.recoveryRate * (1 - leadRatio) *
+      (1 - aging * scale.recoveryStep - this.adaptive * scale.powerRecovery) : 0;
     const change = (this.playerSpeed - this.monsterSpeed) * MONSTER.metersPerUnit * MONSTER.chaseTempo + recovery;
     const protectedLead = this.fissureTime > 0 && protectedFromFissures && this.monsterDistance > 0
       ? MONSTER.fissure.protectedLeadFloor : 0;
@@ -70,14 +82,18 @@ export class ChaseSystem {
     if (!parrying && !protectedFromFissures) this.fissureExposure += delta;
     if (!parrying && this.health > 0) {
       const minimum = protectedFromFissures ? Math.min(1, this.health) : 0;
+      this.lastDamage = this.elapsedTime;
       this.health = Math.max(minimum, this.health - MONSTER.fissure.damage * delta * this.damageMultiplier);
     }
     this.tentacleCaught = this.health <= 0 || this.fissureExposure >= MONSTER.fissure.grabTime;
   }
 
-  takeDamage(amount = ECONOMY.health.obstacle, distancePenalty = MONSTER.hitPenalty) {
-    this.health = Math.max(0, this.health - amount * this.damageMultiplier);
-    if (!distancePenalty) return;
+  takeDamage(amount = ECONOMY.health.obstacle, distancePenalty = MONSTER.hitPenalty, resistance = 1) {
+    if (amount <= 0) return;
+    this.lastDamage = this.elapsedTime;
+    const multiplier = Math.max(ECONOMY.health.minDamageMultiplier, this.damageMultiplier * resistance);
+    this.health = Math.max(0, this.health - amount * multiplier);
+    if (!distancePenalty || !this.pursuit) return;
     const chained = this.elapsedTime - this.lastMistake <= MONSTER.mistakeWindow;
     this.lastMistake = this.elapsedTime;
     this.monsterDistance = chained ? 0 : Math.min(this.monsterDistance,
@@ -85,7 +101,7 @@ export class ChaseSystem {
   }
 
   heal(amount = ECONOMY.health.drink) {
-    this.health = Math.min(ECONOMY.health.max, this.health + amount);
+    this.health = Math.min(this.maxHealth, this.health + amount * this.healingMultiplier);
   }
 
   activateShortcut() {
@@ -104,7 +120,7 @@ export class ChaseSystem {
   }
 
   getHealthRatio() {
-    return this.health / ECONOMY.health.max;
+    return this.health / this.maxHealth;
   }
 
   getMonsterDangerRatio() {

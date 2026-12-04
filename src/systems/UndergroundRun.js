@@ -22,13 +22,14 @@ const clamp = value => Math.min(1, Math.max(0, value));
 
 function planTunnel(planner, random, phase, report) {
   const exitLane = Math.floor(random() * 3) - 1;
-  const exit = { at: EXIT, cells: WORLD.LANES.map(lane => lane === exitLane ? 'exit' : 'wall') };
+  const exit = { at: EXIT, minSeconds: TUNNEL.exitClearSeconds,
+    cells: WORLD.LANES.map(lane => lane === exitLane ? 'exit' : 'wall') };
   const speed = () => TUNNEL.speed * Math.max(...CARD_CONFIG.tools.mask.tunnelSpeed);
   const rows = [];
   while (rows.length < TUNNEL.rows) {
     const segment = planner.next({
       ...phase, difficulty: Math.max(2, phase.difficulty), speed, start: TUNNEL.startLead,
-      previous: rows.at(-1), maxRows: Math.min(2, TUNNEL.rows - rows.length), exit
+      previous: rows.at(-1), maxRows: Math.min(TUNNEL.segmentRows, TUNNEL.rows - rows.length), exit
     });
     if (!segment.rows.length) break;
     rows.push(...segment.rows);
@@ -54,6 +55,7 @@ export class UndergroundRun {
     this.speed = 0;
     const tunnel = planTunnel(planner, random, phase, segment => debugRun('segmento túnel', {
       mode: segment.mode, template: segment.template, difficulty: segment.difficulty,
+      spent: segment.spent, budget: segment.budget, route: segment.route,
       lead: chase.monsterDistance, health: chase.health, ammo: pistol.rounds + pistol.reserve
     }));
     this.exitLane = tunnel.exitLane;

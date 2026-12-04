@@ -188,7 +188,7 @@ export class RunOverlay extends Phaser.Scene {
       ink.fillRect(-width / 2 + border, top + border, width - border * 2, height - border * 2);
       const bob = Math.round(Math.sin(this.cardAge / 230 + i) * 3);
       const appearance = Math.min(1, this.cardAge / 220);
-      drawUpgradeIcon(ink, cards[i].id, this.portrait ? -133 : 0,
+      drawUpgradeIcon(ink, cards[i].icon ?? cards[i].id, this.portrait ? -133 : 0,
         (this.portrait ? 0 : -20) + bob, this.portrait ? 7 : 5, appearance, this.cardAge);
     });
   }

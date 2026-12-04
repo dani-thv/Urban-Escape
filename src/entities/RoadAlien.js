@@ -23,7 +23,10 @@ export class RoadAlien {
     this.tier = encounter.tier;
     this.profile = ALIEN_CONFIG.types[this.id];
     this.health = this.maxHealth = encounter.health;
-    this.damage = this.profile.damage + this.tier * this.profile.damageStep;
+    this.damage = encounter.damage;
+    this.cue = encounter.cue;
+    this.ammoReward = encounter.reward;
+    this.interruptUntil = 0;
     this.age = 0;
     this.impactAge = Infinity;
     this.hitDirection = -1;

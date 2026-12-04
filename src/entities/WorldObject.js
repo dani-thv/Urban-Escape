@@ -205,7 +205,7 @@ export class WorldObject {
    * @param {PlayerState} player
    * @returns {{ collided: boolean, type: string, action: string }}
    */
-  checkCollision(player, aboveTraffic = false, padAirborne = false) {
+  checkCollision(player, aboveTraffic = false, padAirborne = false, pickupTolerance = 0.42) {
     if (this.despawned || this.collected) {
       return NO_COLLISION;
     }
@@ -219,7 +219,8 @@ export class WorldObject {
     // Must be in the same lane (continuous distance between player X and object lane X)
     const objectWorldX = this.laneIndex * GAME_CONSTANTS.LANE_WIDTH;
     const lateralDist = Math.abs(player.playerX - objectWorldX);
-    if (lateralDist >= GAME_CONSTANTS.LANE_WIDTH * 0.42) {
+    const tolerance = this.type === OBJECT_TYPES.HEAL_ITEM ? pickupTolerance : 0.42;
+    if (lateralDist >= GAME_CONSTANTS.LANE_WIDTH * tolerance) {
       return NO_COLLISION;
     }
 

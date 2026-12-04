@@ -1,5 +1,7 @@
 import { GAME_CONSTANTS as WORLD, VIEW } from '../config/GameConfig.js';
-import { ALIEN_CONFIG, wingCarrySeconds, wingFirstSide } from '../config/GameplayBalance.js';
+import { ALIEN_CONFIG, LEVEL_CONFIG, wingCarrySeconds, wingFirstSide } from '../config/GameplayBalance.js';
+import { ALIEN } from '../entities/RoadAlien.js';
+import { motionTime } from './SegmentRules.js';
 import { settings } from '../config/Settings.js';
 import { drawAlienGrip, drawFire, drawMaulerFist, drawWingTalons } from '../ui/AlienArt.js';
 
@@ -50,9 +52,11 @@ export class AlienCombat {
 
   damage(id, amount, sustained = false) {
     if (this.scene.upgrades.parrying || (id === 'ember' && this.scene.upgrades.fireproof)) return false;
-    const { chaseSystem: chase, audioManager: audio } = this.scene;
-    const fireMultiplier = id === 'ember' ? 1 - this.scene.upgrades.fireResistance : 1;
-    chase.takeDamage(amount * fireMultiplier, 0);
+    const { chaseSystem: chase, audioManager: audio, upgrades } = this.scene;
+    if (id === 'ember') amount = upgrades.absorbFire(amount);
+    if (amount <= 0) return false;
+    const fireMultiplier = id === 'ember' ? 1 - upgrades.fireResistance : 1;
+    chase.takeDamage(amount, 0, fireMultiplier);
     if (chase.health <= 0) {
       this.scene.triggerGameOver(id);
     } else if (!sustained || this.age >= this.nextPainAt) {
@@ -66,6 +70,7 @@ export class AlienCombat {
   }
 
   hitAlien(alien, damage, weapon = this.scene.pistol.id) {
+    if (alien.dead) return;
     const { pistol, audioManager } = this.scene;
     const killed = alien.shoot(damage);
     audioManager.playAlienImpact(alien.id, weapon, killed);
@@ -75,10 +80,20 @@ export class AlienCombat {
       this.scene.playerState.setInvulnerable(0.45);
       audioManager.playAlienCue('release');
     }
-    pistol.collect(ALIEN_CONFIG.ammoReward);
+    pistol.collect(alien.ammoReward);
   }
 
-  update(delta, worldDelta, travel, alien) {
+  damageDuringCarry(amount) {
+    const carry = this.carry;
+    if (!carry) return false;
+    const profile = ALIEN_CONFIG.types.wing;
+    const budget = Math.min(profile.impactPerObstacle, profile.carryImpactCap - carry.impactDamage, amount);
+    if (budget <= 0 || !this.damage('wing', budget)) return false;
+    carry.impactDamage += budget;
+    return true;
+  }
+
+  update(delta, worldDelta, travel, objects) {
     this.age += delta;
     if (this.fistImpact) {
       this.fistImpact.left -= delta;
@@ -97,7 +112,8 @@ export class AlienCombat {
     if (this.scene.isGameOver) return;
 
     if (this.captive) {
-      this.damage('cocoon', (this.captive.profile.drain + this.captive.tier * 1.6) * delta, true);
+      this.damage('cocoon', (this.captive.profile.drain + this.captive.tier * this.captive.profile.drainStep) * delta, true);
+      if (this.scene.isGameOver) return;
     }
     if (this.carry) {
       const carry = this.carry;
@@ -108,13 +124,18 @@ export class AlienCombat {
         this.releaseWing();
       } else {
         const progress = 1 - carry.remaining / carry.duration;
-        const segment = Math.min(2, Math.floor(progress * 3));
-        const t = ease(clamp((progress * 3 - segment) * 1.34, 0, 1));
+        const turns = carry.path.length - 1;
+        const segment = Math.min(turns - 1, Math.floor(progress * turns));
+        const t = ease(clamp((progress * turns - segment) * 1.34, 0, 1));
         carry.lane = carry.path[segment] + (carry.path[segment + 1] - carry.path[segment]) * t;
       }
     }
     if (this.scene.isGameOver) return;
-    if (alien) this.updateAlien(alien, delta, worldDelta, travel);
+    for (const object of objects) {
+      if (object.type !== ALIEN) continue;
+      this.updateAlien(object, delta, worldDelta, travel);
+      if (this.scene.isGameOver) return;
+    }
     if (!this.scene.isGameOver) this.render();
   }
 
@@ -125,25 +146,31 @@ export class AlienCombat {
     alien.impactAge += delta;
     if (alien.bolt) {
       const bolt = alien.bolt;
-      if (bolt.z > alien.profile.lockDepth) {
-        const target = alien.tier >= 2 ? lane : bolt.targetLane;
-        bolt.turn = clamp((target - bolt.lane) * 5, -3.3, 3.3);
+      const { profile, tier } = alien;
+      const projectileSpeed = profile.projectileSpeed + tier * profile.speedStep;
+      const changeLane = motionTime({ lane: 0, action: 'clear' }, { lane: 1, action: 'clear' }) - LEVEL_CONFIG.reactionSeconds;
+      const lockDepth = Math.min(alien.cue, Math.max(profile.lockDepth - tier * profile.lockStep, CONTACT +
+        (this.scene.chaseSystem.playerSpeed + projectileSpeed) * changeLane));
+      if (!bolt.locked && bolt.z > lockDepth) {
+        const turnRate = profile.turnRate + tier * profile.turnStep;
+        bolt.turn = clamp((lane - bolt.lane) * turnRate, -turnRate, turnRate);
         bolt.lane += bolt.turn * worldDelta;
       } else {
+        bolt.locked = true;
         bolt.turn = 0;
       }
-      bolt.z -= travel + (alien.profile.projectileSpeed + alien.tier * alien.profile.speedStep) * worldDelta;
+      bolt.z -= travel + projectileSpeed * worldDelta;
       if (bolt.z <= CONTACT) {
         if (Math.abs(lane - bolt.lane) < 0.44 && player.jumpHeight < 100) this.ignite(alien, alien.damage);
         alien.bolt = null;
       }
     }
     if (this.scene.isGameOver || alien.dead) return;
-    if (!alien.signaled && alien.z <= alien.profile.cue) {
+    if (!alien.signaled && alien.z <= alien.cue && alien.age >= alien.interruptUntil) {
       alien.signaled = true;
       alien.exposed = true;
       audio.playAlienCue(alien.id);
-      if (alien.id === 'ember') alien.bolt = { z: alien.z, lane: alien.laneIndex, targetLane: Math.round(lane), turn: 0 };
+      if (alien.id === 'ember') alien.bolt = { z: alien.z, lane: alien.laneIndex, turn: 0, locked: false };
     }
     if (alien.id === 'mauler' && alien.signaled) this.updatePunches(alien, worldDelta, travel, lane);
     if (this.scene.isGameOver) return;
@@ -154,18 +181,21 @@ export class AlienCombat {
     if (alien.id !== 'wing' && this.scene.roadTools.aboveTraffic) return;
 
     if (alien.id === 'mauler') {
+      if (alien.age < alien.interruptUntil) return;
       this.damage('mauler', alien.profile.contactDamage + alien.tier * alien.profile.damageStep);
       if (this.scene.isGameOver) return;
       this.stunTime = alien.profile.stunSeconds;
       player.setLane(alien.laneIndex);
       audio.playAlienCue('slam');
     } else if (alien.id === 'ember') {
+      if (alien.age < alien.interruptUntil) return;
       this.ignite(alien, alien.profile.contactDamage + alien.tier * alien.profile.damageStep);
     } else if (alien.id === 'cocoon') {
       this.captive = alien;
       this.damage('cocoon', alien.damage);
       if (!this.scene.isGameOver) audio.playTentacleStrain(0.84);
     } else if (alien.id === 'wing') {
+      if (alien.age < alien.interruptUntil || this.scene.roadTools.evadeWing()) return;
       if (upgrades.anchored) {
         audio.playAlienCue('release');
         return;
@@ -173,7 +203,9 @@ export class AlienCombat {
       this.scene.roadTools.airborne = false;
       const duration = wingCarrySeconds(alien.tier);
       const side = wingFirstSide(alien.laneIndex);
-      this.carry = { path: [lane, side, -side, side], lane,
+      const turns = alien.profile.turns[alien.tier];
+      const path = [lane, ...Array.from({ length: turns }, (_, index) => index % 2 === 0 ? side : -side)];
+      this.carry = { path, lane, impactDamage: 0,
         slow: alien.profile.slow, damage: alien.damage, duration, remaining: duration };
       audio.playAlienCue('snatch');
     }
@@ -181,7 +213,10 @@ export class AlienCombat {
 
   ignite(alien, damage) {
     if (!this.damage('ember', damage) || this.scene.isGameOver) return;
-    this.burn = { remaining: alien.profile.burnTime, dps: alien.profile.burnDps + alien.tier };
+    this.burn = {
+      remaining: alien.profile.burnTime + alien.tier * alien.profile.burnTimeStep,
+      dps: alien.profile.burnDps + alien.tier * alien.profile.burnDpsStep
+    };
     this.scene.audioManager.playAlienCue('ignite');
   }
 
@@ -189,22 +224,24 @@ export class AlienCombat {
     const { profile, tier } = alien;
     const { playerState, audioManager } = this.scene;
     alien.punchTimer -= worldDelta;
-    if (alien.punchTimer <= 0 && alien.z > CONTACT + 38 && alien.punchesThrown < (tier >= 3 ? 3 : 2)) {
+    if (alien.age >= alien.interruptUntil && alien.punchTimer <= 0 && alien.z > CONTACT + 38 &&
+        alien.punchesThrown < (tier >= profile.extraPunchTier ? 3 : 2)) {
       const side = alien.punchesThrown % 2 === 0 ? -1 : 1;
       alien.punches.push({ z: alien.z, side });
       alien.punchesThrown++;
-      alien.punchTimer += profile.punchInterval - Math.min(0.14, tier * 0.025);
+      alien.punchTimer = profile.punchInterval - tier * profile.intervalStep;
       audioManager.playAlienCue('punch');
     }
     for (let i = 0; i < alien.punches.length;) {
       const punch = alien.punches[i];
-      punch.z -= travel + (profile.punchSpeed + tier * 38) * worldDelta;
+      punch.z -= travel + (profile.punchSpeed + tier * profile.speedStep) * worldDelta;
       if (punch.z > CONTACT) {
         i++;
         continue;
       }
       alien.punches.splice(i, 1);
-      if (Math.abs(lane - alien.laneIndex) >= 0.44 || playerState.duckFactor >= profile.duckClearance) continue;
+      if (Math.abs(lane - alien.laneIndex) >= 0.44 ||
+          playerState.duckFactor >= profile.duckClearance + tier * profile.clearanceStep) continue;
       if (!this.damage('mauler', alien.damage) || this.scene.isGameOver) return;
       this.slowTime = profile.duration;
       this.slow = profile.slow;

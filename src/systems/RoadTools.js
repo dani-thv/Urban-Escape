@@ -23,17 +23,25 @@ export class RoadTools {
     this.pad = null;
     this.debris = null;
     this.airborne = false;
+    this.airDodgeAvailable = false;
+    this.padLevel = 1;
     this.ink.clear();
     this.debrisInk.clear();
   }
 
-  get speed() { return this.airborne ? jumpPad.speed : 1; }
+  get speed() { return this.airborne ? jumpPad.speed[this.padLevel - 1] : 1; }
   get aboveTraffic() { return this.airborne && this.scene.playerState.jumpHeight >= jumpPad.clearance; }
 
-  activate(id) {
+  evadeWing() {
+    if (!this.aboveTraffic || !this.airDodgeAvailable) return false;
+    this.airDodgeAvailable = false;
+    return true;
+  }
+
+  activate(id, level) {
     const lane = Math.round(this.scene.playerState.playerX / WORLD.LANE_WIDTH);
-    if (id === 'hammer') this.swing = { lane, age: 0 };
-    if (id === 'jumpPad') this.pad = { lane, z: jumpPad.depth, age: 0 };
+    if (id === 'hammer') this.swing = { lane, age: 0, level, follow: false };
+    if (id === 'jumpPad') this.pad = { lane, z: jumpPad.depth, age: 0, level };
   }
 
   checkLanding() {
@@ -45,7 +53,7 @@ export class RoadTools {
     }
     if (playerState.isJumping) return;
     this.airborne = false;
-    if (!upgrades.parrying) chaseSystem.takeDamage(jumpPad.landingDamage, 0);
+    if (!upgrades.parrying) chaseSystem.takeDamage(jumpPad.landingDamage[this.padLevel - 1], 0);
     audioManager.playRoadToolCue('landing');
     if (settings.get('screenShake')) this.scene.cameras.main.shake(190, 0.012);
     if (chaseSystem.health <= 0) this.scene.triggerGameOver();
@@ -63,19 +71,25 @@ export class RoadTools {
       swing.age += delta;
       let target = null;
       for (const object of spawnerSystem.getActiveObjects()) {
-        if (object.laneIndex !== swing.lane || object.z > hammer.reach || object.previousZ < WORLD.DESPAWN_Z) continue;
+        if (object.laneIndex !== swing.lane || object.z > hammer.reach[swing.level - 1] ||
+            object.previousZ < WORLD.DESPAWN_Z) continue;
+        if (swing.follow && (object.type === SCRAP || object.type === OBJECT_TYPES.CAR)) continue;
         const breakable = object.type === SCRAP ? object.intact && !object.scrapRow.bypassed : BREAKABLE.has(object.type) && !object.collected;
         if (breakable && (!target || object.z < target.z)) target = object;
       }
-      if (swing.age >= hammer.impactTime || (target && target.z <= HIT)) {
+      const impact = swing.follow ? hammer.followThrough : hammer.impactTime;
+      if (swing.age >= impact || (target && target.z <= HIT) || (target && swing.follow)) {
         this.swing = null;
         if (target) {
           if (target.type === SCRAP) target.demolish();
           else target.collected = true;
+          if (swing.level >= hammer.followThroughLevel && !swing.follow) {
+            this.swing = { ...swing, follow: true, age: 0 };
+          }
           this.debris = { lane: swing.lane, z: Math.max(HIT, target.z), age: 0,
             metal: target.type === OBJECT_TYPES.CAR || (target.type === SCRAP && !target.fragile) };
           audioManager.playRoadToolCue('demolition');
-        } else {
+        } else if (!swing.follow) {
           audioManager.playRoadToolCue('swing');
         }
       }
@@ -89,8 +103,10 @@ export class RoadTools {
       if (pad.z <= HIT && previousZ >= WORLD.DESPAWN_Z && sameLane && !playerState.isJumping && !alienCombat.busy) {
         playerState.isJumping = true;
         playerState.isDucking = false;
-        playerState.jumpVelocity = jumpPad.velocity;
+        playerState.jumpVelocity = jumpPad.velocity[pad.level - 1];
         playerState.jumpDrag = 0;
+        this.padLevel = pad.level;
+        this.airDodgeAvailable = pad.level >= jumpPad.airDodgeLevel;
         this.airborne = true;
         this.pad = null;
         audioManager.playRoadToolCue('bounce');

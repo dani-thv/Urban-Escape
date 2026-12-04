@@ -1,10 +1,11 @@
-import { CARD_CONFIG as CARDS, ECONOMY, WEAPONS } from '../config/GameplayBalance.js';
+import { CARD_CONFIG as CARDS, ECONOMY, POWER_CONFIG as POWER, WEAPONS } from '../config/GameplayBalance.js';
 import { createRunRandom, debugRun, weightedPick } from './SegmentPlanner.js';
 
 const PASSIVE_NAMES = {
   ammo: 'Bolsillos de munición', cadence: 'Cadencia', damage: 'Munición reforzada',
   handling: 'Disparo en carrera', reload: 'Recarga rápida', stride: 'Zancada', armor: 'Resistencia',
-  fireResistance: 'Resistencia al fuego', luck: 'Suerte'
+  fireResistance: 'Resistencia al fuego', luck: 'Suerte',
+  cooldown: 'Circuito de reserva', pickup: 'Alcance de recogida', vitality: 'Pulso reforzado', grace: 'Recuperación de impacto'
 };
 const percent = ratio => Math.round(ratio * 100);
 const PASSIVES = Object.fromEntries(Object.entries(CARDS.passives).map(([id, config]) => [id, {
@@ -18,7 +19,11 @@ const PASSIVES = Object.fromEntries(Object.entries(CARDS.passives).map(([id, con
     stride: `+${percent(config.step)} % de velocidad en la calle`,
     armor: `−${percent(config.step)} % de daño a la salud`,
     fireResistance: `−${percent(config.step)} % de daño de las bolas de fuego y su quemadura`,
-    luck: `+${percent(config.step)} puntos de suerte. Favorece cartas raras y suministros útiles`
+    luck: `+${percent(config.step)} puntos de suerte. Favorece cartas raras y suministros útiles`,
+    cooldown: `−${percent(config.step)} % de enfriamiento. Mayor espera entre efectos temporales`,
+    pickup: `+${percent(config.step)} puntos de alcance lateral. Los suministros de borde rinden menos`,
+    vitality: `+${config.step} HP máximos. Recuperas un ${percent(ECONOMY.health.bonusHealingTradeoff)} % menos por nivel`,
+    grace: `+${config.step} s de gracia tras un choque. Te frenas durante la protección adicional`
   }[id]
 }]));
 const { sande, mask, injection, nail, grenade, anchor, lung, hammer, jumpPad } = CARDS.tools;
@@ -38,7 +43,7 @@ export const TOOL_CARDS = {
     details: [
       `−${percent(1 - mask.fallMultiplier)} % al caer y +${percent(mask.tunnelSpeed[0] - 1)} % en el túnel`,
       `+${percent(mask.tunnelSpeed[1] - 1)} % de velocidad en el túnel`, `Dura ${mask.duration[2]} s`,
-      'Actívala para aguantar hasta el tercer golpe en el pozo'
+      'Aguanta hasta el tercer golpe en el pozo. Aumenta el enfriamiento'
     ]
   },
   injection: {
@@ -46,7 +51,7 @@ export const TOOL_CARDS = {
     name: 'Inyección alienígena',
     details: [`Parry de ${injection.duration[0]} s. Cuesta ${injection.healthCost[0]} HP`,
       `Enfriamiento de ${injection.cooldown[1]} s`, `La inyección cuesta ${injection.healthCost[2]} HP`,
-      'Atraviesa chatarra durante el parry']
+      'Atraviesa chatarra durante el parry. Cuesta más vida y tarda más en recargar']
   },
   nail: {
     ...nail,
@@ -62,38 +67,61 @@ export const TOOL_CARDS = {
     details: [
       `Evita o corta el agarre del Volador. Cuesta ${anchor.healthCost[0]} HP y te frena`,
       `Clavarte cuesta ${anchor.healthCost[1]} HP`,
-      `Dura ${anchor.duration[2]} s y se recarga en ${anchor.cooldown[2]} s`
+      `Dura ${anchor.duration[2]} s y se recarga en ${anchor.cooldown[2]} s`,
+      `Si ya te agarró el Volador, al soltarte ganas ${anchor.returnLead} de ventaja. Te frena más y cuesta más HP`
     ]
   },
   lung: {
     ...lung,
     name: 'Pulmón de repuesto',
     details: [
-      'Apaga la quemadura. Inmunidad al fuego y +25 % de velocidad durante 2 s',
+      `Apaga la quemadura. Inmunidad al fuego y +${percent(lung.speed[0] - 1)} % de velocidad durante 2 s`,
       `El pulmón se recarga en ${lung.cooldown[1]} s`,
-      '+38 % de velocidad durante 2 s'
+      `+${percent(lung.speed[2] - 1)} % de velocidad e inmunidad durante ${(lung.duration[2] - lung.changeTime).toFixed(1)} s`,
+      `Al terminar absorbe hasta ${lung.fireBuffer} de fuego durante ${lung.bufferSeconds} s. Menos impulso y más enfriamiento`
     ]
   },
   hammer: {
     ...hammer,
     name: 'Martillo de demolición',
-    details: [`Rompe chatarra, metal, coches, vallas y puestos en tu carril. Recarga en ${hammer.cooldown[0]} s`]
+    details: [
+      `Rompe chatarra, metal, coches, vallas y puestos en tu carril. Recarga en ${hammer.cooldown[0]} s`,
+      `El martillo se recarga en ${hammer.cooldown[1]} s`,
+      'Puedes golpear desde más lejos',
+      `Tras un impacto puede tirar otra valla o puesto. Cuesta ${hammer.healthCost[3]} HP y tarda más en recargar`
+    ]
   },
   jumpPad: {
     ...jumpPad,
     name: 'Trampolín verde',
-    details: [`Písalo para sobrevolar la calle. Aterrizar cuesta hasta ${jumpPad.landingDamage} HP`]
+    details: [
+      `Sobrevuela la calle. Aterrizar cuesta hasta ${jumpPad.landingDamage[0]} HP`,
+      `El trampolín se recarga en ${jumpPad.cooldown[1]} s`,
+      `El aterrizaje cuesta hasta ${jumpPad.landingDamage[2]} HP`,
+      'En lo alto esquivas un agarre del Volador. Menos impulso y aterrizaje más duro'
+    ]
   },
   grenade: {
     ...grenade,
     name: 'Granada de demolición',
     details: [
-      `${grenade.damage} de daño en el carril. Rompe tablones. Recarga en ${grenade.cooldown[0]} s`,
+      `${grenade.damage[0]} de daño en el carril. Daña tablones. Recarga en ${grenade.cooldown[0]} s`,
       `La granada se recarga en ${grenade.cooldown[1]} s`,
-      `Mayor alcance de explosión. ${grenade.damage * grenade.sideDamage[2]} de daño en carriles vecinos`
+      `${grenade.damage[2]} de daño y más alcance de explosión`,
+      'Interrumpe ataques en el área. Menos daño directo y mayor enfriamiento'
     ]
   }
 };
+
+const DEMOLITION_TOOLS = new Set(['grenade', 'hammer', 'jumpPad']);
+const TIME_TOOLS = new Set(['sande', 'injection']);
+const SUPPLY_TYPES = { heal: 'medical', bullets: 'supplies', respite: 'escape', reroll: 'reroll' };
+
+function offerType(id) {
+  if (TOOL_CARDS[id]) return 'tool';
+  if (WEAPONS[id]) return 'weapon';
+  return SUPPLY_TYPES[id] ?? PASSIVES[id].group;
+}
 
 const SUPPLIES = {
   heal: { name: 'Primeros auxilios', details: `Recupera ${ECONOMY.health.drink} HP` },
@@ -107,7 +135,9 @@ const SUPPLIES = {
 
 export function toolCardAt(id, level) {
   const card = TOOL_CARDS[id];
-  return { id, name: card.name, details: card.details[level - 1], level, kind: 'Herramienta', rarity: card.rarity };
+  const kind = level === 1 ? 'Nueva herramienta' : 'Mejora de herramienta';
+  return { id, name: card.name, details: card.details[level - 1], level, kind,
+    rarity: level === card.duration.length && level >= CARDS.rareToolLevel ? 'rare' : card.rarity };
 }
 
 export const OFFER_SECONDS = CARDS.decisionTime;
@@ -126,13 +156,43 @@ export class RunUpgrades {
     this.tools = Array(5).fill(null);
     this.nextOffer = CARDS.interval;
     this.rerolls = CARDS.startingRerolls;
+    this.rerollsEarned = 0;
     this.offer = null;
     this.nailRecovery = 0;
     this.timeToolLockout = 0;
+    this.demolitionLockout = 0;
+    this.fireBuffer = 0;
+    this.fireBufferTime = 0;
     this.random = createRunRandom('cards');
   }
 
   get streetSpeed() { return 1 + this.levels.stride * PASSIVES.stride.step; }
+  get pickupTolerance() { return this.pickupReach(CARDS.pickupTolerance); }
+
+  pickupReach(base) {
+    return Math.min(CARDS.maxPickupTolerance, base + this.levels.pickup * PASSIVES.pickup.step);
+  }
+  get impactGrace() { return ECONOMY.health.impactGrace + this.levels.grace * PASSIVES.grace.step; }
+
+  get power() {
+    return Object.values(this.levels).reduce((points, level) => points + level * POWER.points.passive, 0) +
+      (this.pistol.id !== 'pistol' ? POWER.points.weapon : 0) +
+      this.tools.reduce((points, tool) => points + (tool ? POWER.points.tool + (tool.level - 1) * POWER.points.toolLevel : 0), 0);
+  }
+
+  difficultyAt(seconds) {
+    const minutes = seconds / 60;
+    const next = POWER.curve.findIndex(([minute]) => minute > minutes);
+    const right = next < 0 ? POWER.curve.at(-1) : POWER.curve[next];
+    const left = next < 0 ? right : POWER.curve[next - 1];
+    const progress = left === right ? 0 : (minutes - left[0]) / (right[0] - left[0]);
+    const expected = left[1] + (right[1] - left[1]) * progress;
+    const baseline = left[2] + (right[2] - left[2]) * progress;
+    const power = this.power;
+    const adaptive = Math.min(POWER.maxAdaptive, Math.max(0, power - expected - POWER.tolerance) * POWER.step);
+    return { power, expected, baseline, threat: baseline + adaptive, adaptive };
+  }
+
   get luck() { return this.levels.luck * PASSIVES.luck.step; }
   get fireResistance() { return this.levels.fireResistance * PASSIVES.fireResistance.step; }
   get timeScale() { return this.activeTool('sande') ? sande.timeScale : 1; }
@@ -145,7 +205,7 @@ export class RunUpgrades {
     return Boolean(tool && tool.active <= tool.activation - lung.changeTime);
   }
   get roadToolSpeed() {
-    if (this.anchored) return anchor.speed;
+    if (this.anchored) return anchor.speed[this.activeTool('anchor').level - 1];
     return this.fireproof ? lung.speed[this.activeTool('lung').level - 1] : 1;
   }
   get handsBusy() {
@@ -170,35 +230,39 @@ export class RunUpgrades {
     return true;
   }
 
+  nextToolLevel(id) {
+    const equipped = this.tools.find(tool => tool?.id === id);
+    if (!equipped) return this.tools.includes(null) ? 1 : null;
+    const next = equipped.level + 1;
+    return next <= TOOL_CARDS[id].duration.length ? next : null;
+  }
+
   draw(previous = [], canSwapWeapon = true) {
     const passive = Object.keys(PASSIVES).filter(id => this.levels[id] < PASSIVES[id].max);
-    const tools = Object.keys(TOOL_CARDS).filter(id => {
-      const equipped = this.tools.find(tool => tool?.id === id);
-      return equipped ? equipped.level < TOOL_CARDS[id].duration.length : this.tools.includes(null);
-    });
+    const tools = Object.keys(TOOL_CARDS).filter(id => this.nextToolLevel(id) !== null);
     const weapons = canSwapWeapon ? Object.keys(WEAPONS).filter(id => WEAPONS[id].rarity && this.pistol.id !== id) : [];
-    const pool = [...passive, ...tools, ...weapons, ...Object.keys(SUPPLIES)];
-    const fresh = pool.filter(id => !previous.includes(id));
-    if (!fresh.length) return null;
+    const supplies = Object.keys(SUPPLIES).filter(id => id !== 'reroll' ||
+      (this.rerolls < CARDS.rerollReward.cap && this.rerollsEarned < CARDS.rerollReward.perRun));
+    let pool = [...passive, ...tools, ...weapons, ...supplies];
+    if (pool.every(id => previous.includes(id))) return null;
+    const useful = id => id === 'heal' ? this.chase.health < this.chase.maxHealth :
+      id === 'bullets' ? this.pistol.reserve < this.pistol.reserveCapacity :
+      id !== 'respite' || this.chase.getMonsterDangerRatio() > 0;
     const ids = [];
-    while (ids.length < 3) {
-      const choices = fresh.length ? fresh : pool;
-      const id = weightedPick(choices, candidate => this.cardWeight(candidate), this.random);
+    while (ids.length < CARDS.offerSize && pool.length) {
+      const fresh = pool.filter(id => !previous.includes(id));
+      const eligible = fresh.length ? fresh : pool;
+      const live = eligible.filter(useful);
+      const id = weightedPick(live.length ? live : eligible, candidate => this.cardWeight(candidate), this.random);
       ids.push(id);
-      pool.splice(pool.indexOf(id), 1);
-      if (fresh.length) fresh.splice(fresh.indexOf(id), 1);
+      pool = pool.filter(candidate => offerType(candidate) !== offerType(id));
     }
     for (let i = ids.length - 1; i > 0; i--) {
       const other = Math.floor(this.random() * (i + 1));
       [ids[i], ids[other]] = [ids[other], ids[i]];
     }
     return ids.map(id => {
-      const tool = this.tools.find(slot => slot?.id === id);
-      const card = TOOL_CARDS[id];
-      if (card) {
-        const level = (tool?.level ?? 0) + 1;
-        return toolCardAt(id, level);
-      }
+      if (TOOL_CARDS[id]) return toolCardAt(id, this.nextToolLevel(id));
       if (WEAPONS[id]) return { id, ...WEAPONS[id], kind: 'Reemplaza tu arma' };
       const passive = PASSIVES[id];
       return passive
@@ -208,7 +272,8 @@ export class RunUpgrades {
   }
 
   cardWeight(id) {
-    const rarity = (TOOL_CARDS[id] ?? PASSIVES[id] ?? WEAPONS[id] ?? SUPPLIES[id]).rarity;
+    const rarity = TOOL_CARDS[id] ? toolCardAt(id, this.nextToolLevel(id)).rarity :
+      (PASSIVES[id] ?? WEAPONS[id] ?? SUPPLIES[id]).rarity;
     if (rarity) {
       const boost = rarity === 'rare' ? this.luck : rarity === 'uncommon' ? this.luck / 2 : 0;
       return CARDS.rarity[rarity] * (1 + boost);
@@ -238,7 +303,8 @@ export class RunUpgrades {
       health: this.chase.health,
       ammo: this.pistol.rounds + this.pistol.reserve,
       luck: this.levels.luck,
-      rerolls: this.rerolls
+      rerolls: this.rerolls,
+      tuning: this.difficultyAt(this.chase.elapsedTime)
     });
   }
 
@@ -262,7 +328,7 @@ export class RunUpgrades {
       return;
     }
     if (TOOL_CARDS[id]) {
-      this.equipTool(id, level);
+      if (this.nextToolLevel(id) === level) this.equipTool(id, level);
       return;
     }
     if (PASSIVES[id]) this.levels[id] = level;
@@ -272,10 +338,20 @@ export class RunUpgrades {
     if (id === 'handling') this.pistol.dragMultiplier = 1 - level * PASSIVES.handling.step;
     if (id === 'reload') this.pistol.reloadMultiplier = 1 - level * PASSIVES.reload.step;
     if (id === 'armor') this.setArmorLevel(level);
+    if (id === 'vitality') {
+      const bonus = Math.min(ECONOMY.health.maxBonus, PASSIVES.vitality.step * level);
+      const previous = this.chase.maxHealth;
+      this.chase.maxHealth = ECONOMY.health.max + bonus;
+      this.chase.health += this.chase.maxHealth - previous;
+      this.chase.healingMultiplier = 1 - level * ECONOMY.health.bonusHealingTradeoff;
+    }
     if (id === 'heal') this.chase.heal();
     if (id === 'bullets') this.pistol.collect();
     if (id === 'respite') this.chase.increaseLead(ECONOMY.supply.respiteLead);
-    if (id === 'reroll') this.rerolls += CARDS.rerollReward.amount;
+    if (id === 'reroll') {
+      this.rerolls = Math.min(CARDS.rerollReward.cap, this.rerolls + CARDS.rerollReward.amount);
+      this.rerollsEarned += CARDS.rerollReward.amount;
+    }
   }
 
   equipTool(id, level) {
@@ -296,14 +372,18 @@ export class RunUpgrades {
     const tool = this.tools[index];
     if (!tool || tool.active > 0 || tool.cooldown > 0) return;
     if (TOOL_HAND_SECONDS[tool.id] && this.handsBusy) return;
-    if ((tool.id === 'sande' || tool.id === 'injection') &&
+    if (TIME_TOOLS.has(tool.id) &&
         (this.timeToolLockout > 0 || this.activeTool('sande') || this.activeTool('injection'))) return;
+    if (DEMOLITION_TOOLS.has(tool.id) && this.demolitionLockout > 0) return;
     if (underground && (tool.id === 'sande' || ROAD_TOOLS.has(tool.id) ||
         (underground.mode !== 'run' && tool.id !== 'injection'))) return;
     const card = TOOL_CARDS[tool.id];
     const cost = card.healthCost?.[tool.level - 1] ?? 0;
     if (this.chase.health <= cost) return;
     this.chase.health -= cost;
+    if (cost) this.chase.lastDamage = this.chase.elapsedTime;
+    if (tool.id === 'lung') this.fireBuffer = this.fireBufferTime = 0;
+    if (DEMOLITION_TOOLS.has(tool.id)) this.demolitionLockout = CARDS.demolitionLockout;
     tool.active = card.duration[tool.level - 1];
     tool.activation = tool.active;
     return tool.id;
@@ -311,8 +391,21 @@ export class RunUpgrades {
 
   end(tool) {
     tool.active = 0;
-    tool.cooldown = TOOL_CARDS[tool.id].cooldown[tool.level - 1];
-    if (tool.id === 'sande' || tool.id === 'injection') this.timeToolLockout = CARDS.timeToolLockout;
+    const card = TOOL_CARDS[tool.id];
+    const factor = Math.max(CARDS.globalCooldownFloor, 1 - this.levels.cooldown * PASSIVES.cooldown.step);
+    tool.cooldown = Math.max(CARDS.cooldownFloor, card.floor, card.cooldown[tool.level - 1] * factor);
+    if (TIME_TOOLS.has(tool.id)) this.timeToolLockout = CARDS.timeToolLockout + this.levels.cooldown * CARDS.timeLockPerCooldown;
+    if (tool.id === 'lung' && tool.level >= lung.rebreatherLevel) {
+      this.fireBuffer = lung.fireBuffer;
+      this.fireBufferTime = lung.bufferSeconds;
+    }
+  }
+
+  absorbFire(amount) {
+    if (!this.fireBufferTime) return amount;
+    const absorbed = Math.min(amount, this.fireBuffer);
+    this.fireBuffer -= absorbed;
+    return amount - absorbed;
   }
 
   enterUnderground() {
@@ -324,6 +417,8 @@ export class RunUpgrades {
   update(delta) {
     this.nailRecovery = Math.max(0, this.nailRecovery - delta);
     this.timeToolLockout = Math.max(0, this.timeToolLockout - delta);
+    this.demolitionLockout = Math.max(0, this.demolitionLockout - delta);
+    this.fireBufferTime = Math.max(0, this.fireBufferTime - delta);
     let nailEnded = false;
     for (const tool of this.tools) {
       if (!tool) continue;

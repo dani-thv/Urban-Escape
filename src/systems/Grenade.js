@@ -73,12 +73,18 @@ export class Grenade {
     const { spawnerSystem, alienCombat, audioManager } = this.scene;
     for (const object of spawnerSystem.getActiveObjects()) {
       if (object.z < WORLD.DESPAWN_Z || Math.abs(object.z - z) > CONFIG.depthRadius[level - 1]) continue;
+      const baseDamage = CONFIG.damage[level - 1];
       const laneDistance = Math.abs(object.laneIndex - lane);
       if (laneDistance === 0 && isFragile(object)) {
-        const broken = object.shoot(CONFIG.damage);
+        const broken = object.shoot(baseDamage);
         audioManager.playPistolCue(broken ? 'collapse' : 'hit');
       } else if (laneDistance <= 1 && object.type === ALIEN && object.targetable) {
-        const damage = CONFIG.damage * (laneDistance === 0 ? 1 : CONFIG.sideDamage[level - 1]);
+        const damage = baseDamage * (laneDistance === 0 ? 1 : CONFIG.sideDamage[level - 1]);
+        if (level >= CONFIG.brakeLevel && object.id !== 'cocoon') {
+          object.interruptUntil = Math.max(object.interruptUntil, object.age + CONFIG.brakeSeconds);
+          object.punches.length = 0;
+          object.bolt = null;
+        }
         alienCombat.hitAlien(object, damage, 'grenade');
       }
     }

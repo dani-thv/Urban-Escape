@@ -2,16 +2,16 @@ import { GAME_CONSTANTS as WORLD } from '../config/GameConfig.js';
 import { ECONOMY, LEVEL_CONFIG, WEAPONS } from '../config/GameplayBalance.js';
 
 const AMMO = ECONOMY.ammo;
-const DRAW = 0.12;
+const DRAW = AMMO.drawSeconds;
 const HOLSTER = 0.24;
 
 export function barricadeAimSeconds(shots, interval = WEAPONS.pistol.interval, reload = WEAPONS.pistol.reload) {
   // The lead before the gate allows a reload while lining up with the ammo box.
   return DRAW + reload + firingSeconds(shots, interval) +
-    LEVEL_CONFIG.reactionSeconds + LEVEL_CONFIG.frameMargin + 0.51;
+    LEVEL_CONFIG.reactionSeconds + LEVEL_CONFIG.frameMargin + AMMO.reloadAlignment;
 }
 
-const firingSeconds = (shots, interval) => (shots - 1) * (interval + 0.025) + 0.13;
+const firingSeconds = (shots, interval) => Math.max(0, shots - 1) * (interval + AMMO.shotInputSeconds) + AMMO.firingMargin;
 
 export class Pistol {
   constructor() {
@@ -66,17 +66,31 @@ export class Pistol {
     return Math.round((damage + (farDamage === undefined ? 0 : (farDamage - damage) * falloff)) * this.damageMultiplier);
   }
 
+  shotsAt(health, z) {
+    if (health <= 0) return 0;
+    const damage = this.damageAt(z);
+    return damage > 0 ? Math.ceil(health / damage) : Infinity;
+  }
+
   shotsFor(health) {
-    return Math.ceil(health / this.damageAt(this.profile.aimRange ?? WORLD.SCRAP_SPAWN_Z));
+    return this.shotsAt(health, this.profile.aimRange ?? WORLD.SCRAP_SPAWN_Z);
+  }
+
+  combatSeconds(shots, loaded = this.rounds) {
+    const reloads = Math.ceil(Math.max(0, shots - loaded) / this.capacity);
+    return DRAW + firingSeconds(shots, this.shotInterval) + reloads * this.reloadSeconds +
+      LEVEL_CONFIG.reactionSeconds + LEVEL_CONFIG.frameMargin;
   }
 
   barricadePlan(health, speed) {
     const shots = this.shotsFor(health);
     const range = this.profile.aimRange ?? WORLD.SCRAP_SPAWN_Z - speed * 0.5;
+    const reloadsInRange = Math.ceil(shots / this.capacity) - 1;
+    const reloadTime = reloadsInRange * this.reloadSeconds;
     return {
       health, shots, range,
-      firingLead: Math.ceil(firingSeconds(shots, this.shotInterval) * speed),
-      shootingLead: Math.ceil(barricadeAimSeconds(shots, this.shotInterval, this.reloadSeconds) * speed)
+      firingLead: Math.ceil((firingSeconds(shots, this.shotInterval) + reloadTime) * speed),
+      shootingLead: Math.ceil((barricadeAimSeconds(shots, this.shotInterval, this.reloadSeconds) + reloadTime) * speed)
     };
   }
 
@@ -87,7 +101,7 @@ export class Pistol {
   }
 
   increaseReserve(amount = AMMO.box) {
-    this.reserveBonus += amount;
+    this.reserveBonus = Math.min(AMMO.reserveBonusCap, this.reserveBonus + amount);
     this.reserve = Math.min(this.reserveCapacity, this.reserve + amount);
   }
 

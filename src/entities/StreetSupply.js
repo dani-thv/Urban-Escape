@@ -64,9 +64,9 @@ export class StreetSupply {
     return !this.intact;
   }
 
-  reaches(playerLane) {
+  reaches(playerLane, tolerance = 0) {
     return this.z <= WORLD.COLLISION_Z_THRESHOLD && this.previousZ >= WORLD.DESPAWN_Z &&
-      (this.recovery || playerLane === this.laneIndex);
+      (this.recovery || Math.abs(playerLane - this.laneIndex) <= tolerance);
   }
 
   render(playerX, cameraY) {
