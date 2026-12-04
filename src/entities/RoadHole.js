@@ -1,10 +1,10 @@
 import { GAME_CONSTANTS as WORLD } from '../config/GameConfig.js';
+import { LEVEL_CONFIG } from '../config/GameplayBalance.js';
 import { PerspectiveEngine } from '../systems/PerspectiveEngine.js';
 
 export const ROAD_HOLE = 'ROAD_HOLE';
 const PLAYER_DEPTH = WORLD.Z_MIN + 16;
-const LENGTH = 156;
-const RIM_RADIUS = 1.03;
+const { length: LENGTH, rimRadius: RIM_RADIUS, clearance: CLEARANCE } = LEVEL_CONFIG.roadHole;
 // Uneven points around the lip, in lane widths and fractions of hole length.
 const LIP_POINTS = [
   [-0.39, -0.12], [-0.33, -0.34], [-0.14, -0.48], [0.09, -0.43],
@@ -48,7 +48,7 @@ export class RoadHole {
   }
 
   catches(player) {
-    if (this.resolved || this.despawned || player.jumpHeight >= 56) return false;
+    if (this.resolved || this.despawned || player.jumpHeight >= CLEARANCE) return false;
     const radius = RIM_RADIUS * this.opening;
     if (radius <= 0) return false;
 

@@ -170,9 +170,14 @@ export class AlienCombat {
       alien.signaled = true;
       alien.exposed = true;
       audio.playAlienCue(alien.id);
-      if (alien.id === 'ember') alien.bolt = { z: alien.z, lane: alien.laneIndex, turn: 0, locked: false };
     }
-    if (alien.id === 'mauler' && alien.signaled) this.updatePunches(alien, worldDelta, travel, lane);
+    if (alien.signaled && this.scene.spawnerSystem.progress >= alien.attackAfter) {
+      if (alien.id === 'ember' && !alien.boltFired && !alien.resolved && alien.age >= alien.interruptUntil) {
+        alien.boltFired = true;
+        alien.bolt = { z: alien.z, lane: alien.laneIndex, turn: 0, locked: false };
+      }
+      if (alien.id === 'mauler') this.updatePunches(alien, worldDelta, travel, lane);
+    }
     if (this.scene.isGameOver) return;
     if (alien.id === 'cocoon' && alien.exposed) alien.rise = Math.min(1, alien.rise + worldDelta * 3.8);
     if (alien.resolved || alien.z > CONTACT) return;

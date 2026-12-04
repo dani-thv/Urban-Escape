@@ -1,11 +1,12 @@
 import { GAME_CONSTANTS as WORLD } from '../config/GameConfig.js';
-import { ALIEN_CONFIG, CARD_CONFIG, ECONOMY, ENCOUNTER_CONFIG as COMBAT, LEVEL_CONFIG as LEVEL,
-  MONSTER_CONFIG as MONSTER, POWER_CONFIG, alienStats, wingCarrySeconds, wingFirstSide } from '../config/GameplayBalance.js';
+import { ALIEN_CONFIG, CARD_CONFIG, ECONOMY, ENCOUNTER_CONFIG as COMBAT, LEVEL_CONFIG as LEVEL, MOVEMENT_CONFIG,
+  WEAPONS, MONSTER_CONFIG as MONSTER, POWER_CONFIG, alienStats, wingCarrySeconds, wingFirstSide } from '../config/GameplayBalance.js';
 import { WorldObject, OBJECT_TYPES } from '../entities/WorldObject.js';
 import { RoadFissure, FISSURE } from '../entities/RoadFissure.js';
 import { RoadHole, ROAD_HOLE } from '../entities/RoadHole.js';
 import { AMMO, SCRAP, StreetSupply } from '../entities/StreetSupply.js';
 import { ALIEN, RoadAlien } from '../entities/RoadAlien.js';
+import { barricadeAimSeconds } from './Pistol.js';
 import { EncounterPlanner } from './EncounterPlanner.js';
 import { routesFor } from './SegmentRules.js';
 import { createRunRandom, currentPhase, debugRun, SegmentPlanner, weightedPick } from './SegmentPlanner.js';
@@ -64,7 +65,6 @@ export class SpawnerSystem {
     this.pending = [];
     this.demanding = [];
     this.previous = null;
-    this.fragile = null;
     this.encounterEnd = 0;
   }
 
@@ -131,68 +131,12 @@ export class SpawnerSystem {
     return base * Math.min(SPEED_CAP, stride * toolSpeed) * (boost ? MONSTER.shortcut.multiplier : 1);
   }
 
-  scrapToolPlan(health, shots, speed) {
-    const { tools, timeToolLockout, demolitionLockout } = this.upgrades;
-    const { hammer, injection, grenade, jumpPad } = CARD_CONFIG.tools;
-    for (const id of ECONOMY.scrap.toolRoutes) {
-      const tool = tools.find(slot => slot?.id === id);
-      if (!tool || tool.active > 0 || tool.cooldown > 0) continue;
-      const level = tool.level - 1;
-      if (this.chaseSystem.health <= (CARD_CONFIG.tools[id].healthCost?.[level] ?? 0)) continue;
-      if (id === 'injection') {
-        if (tool.level < injection.scrapPhaseLevel || timeToolLockout > 0 || this.upgrades.activeTool('sande')) continue;
-      } else if (demolitionLockout > 0) continue;
-      if (id === 'grenade' && grenade.damage[level] < health) continue;
-
-      let activationDepth = (LEVEL.reactionSeconds + LEVEL.frameMargin) * speed;
-      if (id === 'hammer') activationDepth += hammer.reach[level];
-      if (id === 'grenade') activationDepth += grenade.range;
-      if (id === 'jumpPad') {
-        const velocity = jumpPad.velocity[level];
-        const discriminant = velocity ** 2 - 2 * WORLD.GRAVITY * jumpPad.clearance;
-        if (discriminant <= 0) continue;
-        const rise = (velocity - Math.sqrt(discriminant)) / WORLD.GRAVITY + ECONOMY.scrap.landingMargin;
-        activationDepth += jumpPad.depth + rise * speed;
-      }
-      const shootingLead = Math.ceil(activationDepth);
-      if (shootingLead > SCRAP_LEAD) continue;
-      return { health, shots, shootingLead, toolRoute: id };
-    }
-    return null;
-  }
-
   get ammo() {
     return this.pistol.rounds + this.pistol.reserve;
   }
 
   get alien() {
     return this.activeObjects.find(object => object.type === ALIEN) ?? null;
-  }
-
-  reserveFor(object, health = object?.health) {
-    if (!object || health <= 0) return 0;
-    if (object.type === ALIEN && object.id === 'cocoon' && (!object.resolved || this.scene.alienCombat.captive === object)) {
-      return this.pistol.shotsAt(health, WORLD.COLLISION_Z_THRESHOLD);
-    }
-    if (object === this.fragile && object.intact && !object.scrapRow.bypassed && object.z >= WORLD.DESPAWN_Z) {
-      return this.pistol.shotsFor(health);
-    }
-    return 0;
-  }
-
-  get reservedShots() {
-    if (this.isTrial) return 0;
-    const pending = this.pending.reduce((sum, row) => sum + (row.shots || row.enemy?.reserved || 0), 0);
-    return this.activeObjects.reduce((sum, object) => sum + this.reserveFor(object), pending);
-  }
-
-  canFire(target) {
-    const reserved = this.reservedShots;
-    if (this.ammo > reserved) return true;
-    const before = this.reserveFor(target);
-    if (!before) return false;
-    const afterHit = Math.max(0, target.health - this.pistol.damageAt(target.z));
-    return this.ammo - 1 >= reserved - before + this.reserveFor(target, afterHit);
   }
 
   travelBeforeScrap(lane) {
@@ -207,9 +151,9 @@ export class SpawnerSystem {
       this.progress > row.end || row.at - this.progress > row.shootingLead + realSpeed * LEVEL.offerGuardSeconds);
   }
 
-  update(delta, playerSpeed, secondsUntilOffer, timeScale) {
-    if (!this.isTrial && !this.pending.length && (!this.previous || this.previous.at - this.progress <= STREET_LEAD)) {
-      this.planSegment(playerSpeed * timeScale, secondsUntilOffer);
+  update(delta, playerSpeed, secondsUntilOffer) {
+    if (!this.isTrial && this.chaseSystem.elapsedTime >= LEVEL.openingSeconds && !this.pending.length && (!this.previous || this.previous.at - this.progress <= STREET_LEAD)) {
+      this.planSegment(secondsUntilOffer);
     }
 
     while (this.pending.length) {
@@ -227,7 +171,6 @@ export class SpawnerSystem {
       const obj = list[i];
       obj.update(delta, playerSpeed);
       if (obj.isDespawned()) {
-        if (obj === this.fragile) this.fragile = null;
         obj.deactivate();
         this.pools[obj.type].push(obj);
         list[i] = list[list.length - 1];
@@ -236,7 +179,7 @@ export class SpawnerSystem {
     }
   }
 
-  planSegment(effectiveSpeed, secondsUntilOffer) {
+  planSegment(secondsUntilOffer) {
     const { elapsedTime, totalDistanceMeters } = this.chaseSystem;
     const phase = currentPhase(elapsedTime, totalDistanceMeters);
     const tuning = this.upgrades.difficultyAt(elapsedTime);
@@ -244,32 +187,37 @@ export class SpawnerSystem {
     const difficulty = phase.difficulty;
     const budget = phase.budget + Math.floor(phase.budget * ((tuning.threat - 1) * LEVEL.powerBudget + tuning.adaptive));
     const density = LEVEL.rowDensity[difficulty - 1] * (1 + tuning.adaptive * LEVEL.powerDensity);
-    const lead = this.previous || this.progress > 0
+    const lead = this.previous || this.safeUntil > 0
       ? Math.min(STREET_LEAD, Math.max(LEVEL.minApproachDepth,
         this.peakSpeed(this.progress + STREET_LEAD) * LEVEL.normalApproachSeconds)) :
       LEVEL.openingSpawnDepth - WORLD.COLLISION_Z_THRESHOLD;
     const start = Math.ceil(Math.max(this.progress + lead, this.safeUntil, this.encounterEnd));
     const peak = this.peakSpeed(start);
     const offerDue = secondsUntilOffer <= 0;
-    const lowAmmoRespite = this.ammo < ECONOMY.ammo.box && start - this.lastSupply.ammo >= peak * ECONOMY.ammoSpacing;
-    const rest = this.progress < this.safeUntil || lowAmmoRespite || this.planner.needsRest;
+    const rest = this.progress < this.safeUntil || this.planner.needsRest;
     const gapSinceScrap = (start - this.lastSupply.scrap) / peak;
     const health = Math.min(ECONOMY.scrap.maxHealth,
       ECONOMY.scrap.firstHealth + this.barricades * ECONOMY.scrap.healthStep);
     const gateSpeed = this.peakSpeed(start + SCRAP_LEAD, false);
-    const shotPlan = this.pistol.barricadePlan(health, gateSpeed);
-    const canShoot = this.ammo >= shotPlan.shots && shotPlan.firingLead <= shotPlan.range - WORLD.COLLISION_Z_THRESHOLD;
-    const barricade = canShoot ? shotPlan : this.scrapToolPlan(health, shotPlan.shots, gateSpeed);
-    const scrap = !rest && !offerDue && difficulty >= 2 && !this.reservedShots && !this.alien &&
-      Boolean(barricade) && this.progress >= this.encounterEnd && elapsedTime >= this.surfaceSafeTime &&
-      elapsedTime >= ECONOMY.scrap.firstSecond && gapSinceScrap >= ECONOMY.scrap.minSecondsBetween &&
-      start - this.lastSupply.shortcut >= peak * MONSTER.shortcut.duration;
+    // Time the approach for the base pistol, independent of the current inventory.
+    const shots = Math.ceil(health / WEAPONS.pistol.damage);
+    const cleanShotTime = ECONOMY.ammo.drawSeconds + ECONOMY.ammo.firingMargin +
+      Math.max(0, shots - 1) * (WEAPONS.pistol.interval + ECONOMY.ammo.shotInputSeconds);
+    const barricade = { health, shots, shootingLead: Math.ceil(barricadeAimSeconds(shots) * gateSpeed),
+      gateClearLead: Math.ceil(Math.max(ECONOMY.scrap.minFiringGap,
+        cleanShotTime - ECONOMY.scrap.shotTimeDuringApproach) * gateSpeed) };
+    const scrap = !rest && !offerDue && difficulty >= 2 && !this.alien &&
+      elapsedTime >= this.surfaceSafeTime && elapsedTime >= ECONOMY.scrap.firstSecond &&
+      gapSinceScrap >= ECONOMY.scrap.minSecondsBetween;
     const forceScrap = scrap && gapSinceScrap >= LEVEL.scrapTarget;
     const holes = !rest && !offerDue && difficulty >= 2 && start - this.lastSupply.hole >= peak * LEVEL.holeSpacing;
     const groundTarget = LEVEL.groundHazardTarget[difficulty - 1] * peak;
     const groundDue = elapsedTime >= ALIEN_CONFIG.firstSecond &&
       start - Math.max(0, Math.min(this.lastSupply.hole, this.lastSupply.fissure)) >= groundTarget;
-    if (!rest && !offerDue && !forceScrap && !(holes && groundDue) && !this.alien && !this.reservedShots &&
+    const healthPace = MONSTER.injuredSpeedFloor + (1 - MONSTER.injuredSpeedFloor) * this.chaseSystem.getHealthRatio();
+    const holeJumpSpeed = this.chaseSystem.baseSpeedAt(totalDistanceMeters) * healthPace * this.upgrades.timeScale *
+      (1 - MOVEMENT_CONFIG.jump.maxDrag) * (1 - Math.max(...Object.values(WEAPONS).map(weapon => weapon.drag)));
+    if (!rest && !offerDue && !forceScrap && !(holes && groundDue && this.previous?.enemy) && !this.alien &&
         start >= this.encounterEnd &&
         elapsedTime >= this.surfaceSafeTime &&
         start - this.lastSupply.scrap >= peak * COMBAT.scrapSeparationSeconds) {
@@ -277,8 +225,7 @@ export class SpawnerSystem {
         now: elapsedTime, difficulty, budget, density, tuning, start, previous: this.previous,
         speed: at => this.peakSpeed(at, this.chaseSystem.shortcutTimer > 0 ||
           at - this.lastSupply.shortcut <= peak * MONSTER.shortcut.duration),
-        effectiveSpeed, progress: this.progress, untilOffer: secondsUntilOffer,
-        ammo: this.ammo
+        progress: this.progress, holeJumpSpeed
       });
       if (encounter) {
         this.encounterEnd = encounter.encounter.end;
@@ -290,8 +237,8 @@ export class SpawnerSystem {
     const segment = this.planner.next({
       difficulty, budget, density, previous: this.previous, maxRows: LEVEL.surfaceRows, start, rest,
       speed: at => this.peakSpeed(at),
-      holes, forceGround: holes && groundDue && !forceScrap, forceScrap,
-      ammo: this.ammo, scrap, barricade,
+      holes, holeJumpSpeed, forceGround: holes && groundDue && !forceScrap, forceScrap,
+      scrap, barricade,
       scrapWeight: Math.min(14, 4 + Math.max(0, gapSinceScrap - ECONOMY.scrap.minSecondsBetween)),
       weakLane: this.barricades === 0 ? 0 : Math.floor(this.random() * 3) - 1
     });
@@ -326,7 +273,7 @@ export class SpawnerSystem {
       mode: segment.mode, template: segment.template, difficulty: segment.difficulty,
       spent: segment.spent, budget: segment.budget, kind: segment.encounter?.kind,
       rows: segment.rows.map(row => ({ cells: row.cells, distance: row.at - this.progress,
-        enemy: row.enemy?.id, tier: row.enemy?.tier, cue: row.enemy?.cue, aimLead: row.aimLead, toolRoute: row.toolRoute,
+        enemy: row.enemy?.id, tier: row.enemy?.tier, cue: row.enemy?.cue, aimLead: row.aimLead, overheadJump: row.overheadJump,
         lane: row.enemy ? row.cells.indexOf('alien') - 1 : undefined, carry: row.carry })),
       stagger: enemies.length === 2 ? enemies[1].at - enemies[0].at : null,
       minimumStaggerSeconds: segment.encounter?.pairSeconds, route: segment.route,
@@ -387,6 +334,7 @@ export class SpawnerSystem {
 
   spawnRow(row) {
     const z = WORLD.COLLISION_Z_THRESHOLD + row.at - this.progress;
+    if (row.overheadJump) this.spawnObject(OBJECT_TYPES.BARRIER_JUMP, row.cells.indexOf(ALIEN) - 1, z);
     if (row.shots) this.barricades++;
     row.cells.forEach((cell, index) => {
       const type = OBJECT_FOR_CELL[cell];
@@ -395,7 +343,6 @@ export class SpawnerSystem {
       const object = this.spawnObject(type, index - 1, z, type === ALIEN ? row.enemy : row.health,
         Boolean(row.recovery && type === AMMO), fragile);
       if (type === SCRAP) object.scrapRow = row;
-      if (fragile) this.fragile = object;
       if (type === ALIEN && object.id === 'wing' && row.enemy.trial) this.spawnWingObstacles(object, row.at);
     });
   }

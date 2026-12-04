@@ -47,7 +47,7 @@ export const ALIEN_CONFIG = {
       duckClearance: 0.42, clearanceStep: 0.015, extraPunchTier: 4, contactDamage: 27,
       stunSeconds: 0.72, stunSpeed: 0.40 },
     cocoon: { unlock: 2, cost: 4, health: 55, healthStep: 6, damage: 9, damageStep: 0.75,
-      cue: 560, drain: 13, drainStep: 0.72, reserveMargin: 1 },
+      cue: 560, drain: 13, drainStep: 0.72 },
     ember: { unlock: 2, cost: 3, health: 44, healthStep: 6, damage: 8, damageStep: 0.8, cue: 1080,
       projectileSpeed: 480, speedStep: 32, lockDepth: 470, lockStep: 12, turnRate: 1.6, turnStep: 0.23,
       burnTime: 2.6, burnTimeStep: 0.11, burnDps: 6.5, burnDpsStep: 0.53, contactDamage: 12 },
@@ -73,9 +73,10 @@ export function alienStats(id, tier, adaptation = 0) {
 
 export const ENCOUNTER_CONFIG = {
   // Shares of encounters, ordered light / combined / double.
-  weights: [[1, 0, 0], [0.68, 0.32, 0], [0.60, 0.34, 0.06], [0.51, 0.40, 0.09], [0.40, 0.48, 0.12]],
-  combinedDensity: [0.60, 0.80],
+  weights: [[1, 0, 0], [0.68, 0.32, 0], [0.45, 0.38, 0.17], [0.35, 0.42, 0.23], [0.25, 0.45, 0.30]],
+  combinedDensity: [0.60, 1.10],
   lightDensity: 0.28,
+  sameRowTerrain: [0, 0.30, 0.40, 0.50, 0.60],
   doubleCombinedChance: 0.55,
   retrySeconds: 1.2,
   aimSettleSeconds: 0.08,
@@ -86,7 +87,6 @@ export const ENCOUNTER_CONFIG = {
   capturePadding: 0.55,
   pairedSpacing: [0.25, 0.70],
   crossfireSeconds: 1.5,
-  ammoForPressure: 1,
   exitSignalGrace: 3.1,
   scrapSeparationSeconds: 1.25,
   pairs: {
@@ -112,7 +112,7 @@ export const ECONOMY = {
   ammo: { carry: 24, box: 6, shotDragTime: 0.28, reserveBonusCap: 12,
     drawSeconds: 0.12, shotInputSeconds: 0.025, firingMargin: 0.13, reloadAlignment: 0.51 },
   scrap: { firstHealth: 50, healthStep: 25, maxHealth: 150, firstSecond: 16, minSecondsBetween: 9,
-    toolRoutes: ['hammer', 'injection', 'grenade', 'jumpPad'], landingMargin: 0.12 },
+    shotTimeDuringApproach: 0.65, minFiringGap: 0.85 },
   drinkSpacing: 5.2,
   ammoSpacing: 4.5,
   supply: {
@@ -153,7 +153,7 @@ export const CARD_CONFIG = {
     armor: { group: 'protection', max: 3, step: 0.065, rarity: 'rare' },
     fireResistance: { group: 'protection', max: 3, step: 0.16, rarity: 'uncommon' },
     luck: { group: 'luck', max: 3, step: 0.18, rarity: 'uncommon' },
-    cooldown: { group: 'cooling', max: 2, step: 0.05, rarity: 'rare', icon: 'sande' },
+    cooldown: { group: 'cooling', max: 2, step: 0.05, rarity: 'rare' },
     pickup: { group: 'utility', max: 2, step: 0.15, rarity: 'common', icon: 'ammo' },
     vitality: { group: 'protection', max: 2, step: 9, rarity: 'rare', icon: 'heal' },
     grace: { group: 'protection', max: 2, step: 0.15, rarity: 'uncommon', icon: 'armor' }
@@ -201,6 +201,7 @@ export const WEAPONS = {
 };
 
 export const LEVEL_CONFIG = {
+  roadHole: { length: 156, rimRadius: 1.03, clearance: 56 },
   templateChance: 0.5,
   maxModeStreak: 2,
   maxTemplateStreak: 2,
@@ -226,8 +227,13 @@ export const LEVEL_CONFIG = {
   macroChance: [0, 0.50, 0.64, 0.72, 0.80],
   thirdTemplateChance: 0.35,
   templateAttempts: 5,
-  rowDensity: [1.45, 1.85, 2.05, 2.20, 2.40],
-  streetRowTargets: [2, 3, 3, 4, 4],
+  maxSpacingPasses: 12,
+  rowDensity: [1.0, 1.85, 2.05, 2.20, 2.40],
+  streetRowTargets: [1, 3, 3, 4, 4],
+  randomStreetCells: [1, 2, 3, 3, 3],
+  streetMinRowGap: [0.80, 0.70, 0.63, 0.58, 0.55],
+  multiHoleChance: [0, 0.22, 0.32, 0.42, 0.50],
+  fullWidthHoleChance: [0, 0, 0, 0.22, 0.34],
   streetRestBudget: 5,
   streetRestRows: 2,
   hardCost: 11,
@@ -244,22 +250,22 @@ export const LEVEL_CONFIG = {
   frameMargin: 0.10,
   surfaceGraceSeconds: 2.4,
   streetSpawnDepth: 1550,
+  openingSeconds: 5,
   openingSpawnDepth: 740,
   holeSpacing: 5,
-  groundHazardTarget: [Infinity, 12, 9, 7.5, 6.5],
+  groundHazardTarget: [Infinity, 9, 7, 6, 5],
   scrapTarget: 15,
-  normalApproachSeconds: 0.78,
-  minApproachDepth: 650,
-  offerWaitForLight: 2.2,
+  normalApproachSeconds: 0.66,
+  minApproachDepth: 570,
   offerGuardSeconds: 0.85,
   tunnel: { speed: 415, exit: 4650, startLead: 980, rows: 6, segmentRows: 3,
     exitClearSeconds: 0.55, hitSlowMultiplier: 0.66, hitSlowTime: 0.45 },
   phases: [
     { seconds: 0, meters: 0, difficulty: 1, budget: 7 },
-    { seconds: 7, meters: 125, difficulty: 2, budget: 13 },
-    { seconds: 26, meters: 560, difficulty: 3, budget: 19 },
-    { seconds: 56, meters: 1450, difficulty: 4, budget: 24 },
-    { seconds: 100, meters: 3000, difficulty: 5, budget: 29 }
+    { seconds: 7, meters: 125, difficulty: 2, budget: 18 },
+    { seconds: 26, meters: 560, difficulty: 3, budget: 27 },
+    { seconds: 56, meters: 1450, difficulty: 4, budget: 36 },
+    { seconds: 100, meters: 3000, difficulty: 5, budget: 36 }
   ],
   obstacleCost: { car: 3, jump: 2, duck: 2, fissure: 3, hole: 3, wall: 2, metal: 2, fragile: 4 }
 };

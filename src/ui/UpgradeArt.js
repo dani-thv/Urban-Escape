@@ -1,4 +1,5 @@
 const ICONS = {
+  cooldown: ['...aaa...', '..asssa..', '.asssssa.', '.as...sa.', '.as.aaaa.', '.aaaas.sa', '.as...sa.', '.asssssa.', '..aaaaa..'],
   sande: ['..aaa..', '.asasa.', 'aasasaa', '.asasa.', '..sas..', '.asasa.', '..aaa..'],
   mask: ['.aaaaa.', 'as...sa', 'asaaasa', 'as.s.sa', '.asasa.', '..aaa..', '..s.s..'],
   injection: ['......c....', '.....cc....', '....asa....', '...amca....', '..ammsa....',

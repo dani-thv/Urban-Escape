@@ -1,5 +1,5 @@
 import { GAME_CONSTANTS as WORLD } from '../config/GameConfig.js';
-import { ALIEN_CONFIG, ECONOMY, ENCOUNTER_CONFIG as COMBAT, LEVEL_CONFIG as RULES, wingCarrySeconds } from '../config/GameplayBalance.js';
+import { ALIEN_CONFIG, ENCOUNTER_CONFIG as COMBAT, LEVEL_CONFIG as RULES, wingCarrySeconds } from '../config/GameplayBalance.js';
 import { barricadeAimSeconds } from './Pistol.js';
 
 const { COLLISION_Z_THRESHOLD, DESPAWN_Z, Z_MIN, GRAVITY, JUMP_VELOCITY } = WORLD;
@@ -20,12 +20,14 @@ export function obstacleCost(rows) {
 }
 
 export function routesFor(row) {
-  return row.cells.flatMap((cell, lane) => {
-    // Reserve a ground route around every hole, even when it can be jumped.
+  const routes = row.cells.flatMap((cell, lane) => {
     if (CLEAR.has(cell) || cell === 'exit') return [{ lane, action: 'clear' }];
+    if (cell === 'hole' && row.holeJump) return [{ lane, action: 'jump' }];
     if (['jump', 'duck', 'fragile'].includes(cell)) return [{ lane, action: cell }];
     return [];
   });
+  if (routes.length || !row.allowRisk) return routes;
+  return row.cells.map((cell, lane) => ({ lane, action: 'risk' }));
 }
 
 export function rowSignature(cells) {
@@ -62,14 +64,13 @@ export function requiredRowGap(previous, next, speed, combat = null) {
   const handling = routeHandling(previous, next, combat);
   const seconds = Math.max(...routesFor(previous).map(from =>
     Math.min(...destinations.map(to => motionTime(from, to, handling)))));
-  const approach = next.enemy
-    ? Math.max(next.shootingLead, next.enemy.cue + speed * RULES.reactionSeconds)
-    : next.shootingLead ?? 0;
+  const approach = next.gateClearLead ?? 0;
   return Math.ceil(transitionDepth(previous, next, speed) +
-    Math.max(seconds * speed, approach, (next.crossfire ? COMBAT.crossfireSeconds : next.minSeconds ?? 0) * speed));
+    Math.max(seconds * speed, approach, (next.minSeconds ?? 0) * speed,
+      next.crossfire ? COMBAT.crossfireSeconds * speed : 0));
 }
 
-function rowProblem(row, tunnel, ammo) {
+function rowProblem(row, tunnel) {
   const { cells } = row;
   const legal = tunnel ? TUNNEL : SURFACE;
   if (!cells || cells.length !== 3 || cells.some(cell => !legal.has(cell))) return 'carriles inválidos';
@@ -79,47 +80,41 @@ function rowProblem(row, tunnel, ammo) {
   if (!routes.length) return 'sin ruta';
   if (row.enemy || cells.includes('alien')) {
     if (cells.filter(cell => cell === 'alien').length !== 1 || !ALIEN_CONFIG.types[row.enemy?.id] ||
-        routes.filter(route => route.action === 'clear').length !== 2) return 'encuentro sin desvío';
+        !routes.some(route => ['clear', 'duck', 'jump'].includes(route.action))) return 'encuentro sin desvío';
   }
-  if (row.carry && (obstacleCount(cells) !== 1 || routes.filter(route => route.action === 'clear').length < 2)) {
+  if (row.carry && (obstacleCount(cells) < 1 || !routes.some(route => route.action === 'clear'))) {
     return 'arrastre sin carriles abiertos';
   }
-  if (cells.filter(cell => cell === 'car').length > 2) return 'tres coches';
-  if (routes.length === 3 && routes[0].action !== 'clear' &&
+  if (!row.allowRisk && cells.filter(cell => cell === 'car').length > 2) return 'tres coches';
+  if (!row.allowRisk && !row.holeJump && routes.length === 3 && routes[0].action !== 'clear' &&
       routes.every(route => route.action === routes[0].action)) return 'misma maniobra en los tres carriles';
   if (cells.includes('fragile') || cells.includes('metal')) {
     if (cells.filter(cell => cell === 'metal').length !== 2 || !cells.includes('fragile')) return 'chatarra sin vía frágil';
     if (!Number.isInteger(row.shots) || row.shots < 1) return 'chatarra sin resistencia válida';
-    if (row.toolRoute) {
-      if (!ECONOMY.scrap.toolRoutes.includes(row.toolRoute) || !Number.isFinite(row.shootingLead) ||
-          row.shootingLead <= 0 || row.shootingLead > WORLD.SCRAP_SPAWN_Z - COLLISION_Z_THRESHOLD) {
-        return 'ventana de herramienta insuficiente';
-      }
-    } else if (row.shots > ammo) return 'munición insuficiente';
+    if (!Number.isFinite(row.shootingLead) || row.shootingLead <= 0) return 'ventana de chatarra inválida';
   }
-  if (cells.includes('fissure') && (!cells.some(cell => CLEAR.has(cell)) ||
+  if (!row.allowRisk && !row.holeJump && cells.includes('fissure') && (!cells.some(cell => CLEAR.has(cell)) ||
       cells.filter(cell => cell === 'car').length > 1)) return 'fisura sin salida clara';
-  if (cells.some((cell, lane) => (cell === 'hole' || cell === 'fissure') &&
-      !CLEAR.has(cells[lane - 1]) && !CLEAR.has(cells[lane + 1]))) return 'sin desvío lateral inmediato';
+  if (!row.allowRisk && cells.filter(cell => cell === 'hole').length === 2 && !cells.some(cell => CLEAR.has(cell))) {
+    return 'dos pozos sin carril de salida';
+  }
   return null;
 }
 
-function encounterProblem(rows, encounter, speed, ammo) {
+function encounterProblem(rows, encounter, speed) {
   const aliens = rows.filter(row => row.enemy);
   const fail = (reason, row = aliens[0]) => ({ valid: false, index: Math.max(0, rows.indexOf(row)), reason });
   if (!encounter) return null;
   const { kind, budget, density } = encounter;
   if (!(kind in COMBAT.bonus) || aliens.length !== (kind === 'double' ? 2 : 1)) return fail('cantidad de aliens');
-  if (rows.some(row => row.cells.some(cell => ['fragile', 'metal', 'hole', 'fissure', 'shortcut'].includes(cell)))) {
+  if (rows.some(row => row.cells.some(cell => ['fragile', 'metal', 'shortcut'].includes(cell)))) {
     return fail('peligros incompatibles con combate');
   }
 
   let cost = obstacleCost(rows) + COMBAT.bonus[kind];
-  const shots = aliens.reduce((sum, row) => sum + (kind === 'light' ? row.enemy.reserved : row.enemy.shots), 0);
-  if (!Number.isFinite(shots) || shots > ammo) return fail('reserva de combate insuficiente');
   for (const row of aliens) {
     const { id, tier } = row.enemy;
-    cost += ALIEN_CONFIG.types[id].cost;
+    cost += ALIEN_CONFIG.types[id].cost + (row.overheadJump ? RULES.obstacleCost.jump : 0);
     if (!Number.isFinite(row.aimLead) || row.aimLead <= 0 || !Number.isFinite(row.enemy.handling) ||
         row.enemy.handling <= 0 || row.shootingLead < row.enemy.cue) return fail('sin ventana de aviso', row);
     if (id === 'cocoon') {
@@ -133,8 +128,9 @@ function encounterProblem(rows, encounter, speed, ammo) {
       const carry = after.slice(0, exit ? after.indexOf(exit) : after.length);
       // After contact, reserve room even at the fast end of the carry.
       const settleAt = exit?.at ?? encounter.end;
-      if (!Number.isFinite(settleAt) || settleAt - row.at < (wingCarrySeconds(tier) + ALIEN_CONFIG.types.wing.recovery) * speed(settleAt) ||
-          carry.some(other => other.at - row.at > wingCarrySeconds(tier) * speed(other.at))) {
+      const { slow, recovery } = ALIEN_CONFIG.types.wing;
+      if (!Number.isFinite(settleAt) || settleAt - row.at < (wingCarrySeconds(tier) * slow + recovery) * speed(settleAt) ||
+          carry.some(other => other.at - row.at > wingCarrySeconds(tier) * slow * speed(other.at))) {
         return fail('sin margen de aterrizaje', row);
       }
     }
@@ -149,7 +145,7 @@ function encounterProblem(rows, encounter, speed, ammo) {
     cost += pair;
   }
   if (kind === 'combined' || (kind === 'double' && encounter.combined)) {
-    const terrain = rows.filter(row => !row.enemy);
+    const terrain = rows.filter(row => obstacleCount(row.cells));
     const count = terrain.reduce((sum, row) => sum + obstacleCount(row.cells), 0);
     const [min, max] = COMBAT.combinedDensity.map(fraction => Math.round(terrain.length * density * fraction));
     if (!count || count < min || count > max) return fail('densidad de combate');
@@ -160,17 +156,16 @@ function encounterProblem(rows, encounter, speed, ammo) {
 
 // Absolute contact distances; speed is an upper envelope that includes possible boosts.
 // A recommended route is returned for debug, while each incoming route must be viable.
-export function validateSegment(rows, { speed, previous = null, tunnel = false, ammo = 0, shootingLead,
+export function validateSegment(rows, { speed, previous = null, tunnel = false, shootingLead,
   budget = Infinity, encounter = null, uniqueRows = false, recentRows = [] }) {
   const atSpeed = typeof speed === 'function' ? speed : () => speed;
   const route = [];
   let prior = previous;
   let lastChoice = previous && (routesFor(previous).find(choice => choice.lane === previous.safeLane) ??
     routesFor(previous)[0]);
-  let remainingAmmo = ammo;
   const seen = new Set(recentRows);
   for (const [index, row] of rows.entries()) {
-    const problem = rowProblem(row, tunnel, remainingAmmo);
+    const problem = rowProblem(row, tunnel);
     if (problem) return { valid: false, index, reason: problem };
     const velocity = atSpeed(row.at);
     if (!Number.isFinite(row.at) || !Number.isFinite(velocity) || velocity <= 0 ||
@@ -182,16 +177,9 @@ export function validateSegment(rows, { speed, previous = null, tunnel = false, 
       return { valid: false, index, reason: 'fila aleatoria repetida' };
     }
     seen.add(signature);
-    if (row.cells.includes('fragile') && !row.toolRoute) {
+    if (row.cells.includes('fragile')) {
       const planLead = shootingLead ?? Math.ceil(barricadeAimSeconds(row.shots) * velocity);
-      const firingLead = row.firingLead ?? row.shootingLead;
-      const range = row.range ?? WORLD.SCRAP_SPAWN_Z;
-      if (!Number.isFinite(row.shootingLead) || row.shootingLead < planLead ||
-          !Number.isFinite(firingLead) || !Number.isFinite(range) || firingLead <= 0 ||
-          firingLead > Math.min(range, WORLD.SCRAP_SPAWN_Z) - COLLISION_Z_THRESHOLD) {
-        return { valid: false, index, reason: 'ventana de disparo insuficiente' };
-      }
-      remainingAmmo -= row.shots;
+      if (row.shootingLead < planLead) return { valid: false, index, reason: 'ventana de disparo insuficiente' };
     }
     const from = lastChoice ?? { lane: 1, action: 'clear' };
     const handling = prior ? routeHandling(prior, row, encounter) : 0;
@@ -205,6 +193,6 @@ export function validateSegment(rows, { speed, previous = null, tunnel = false, 
     prior = row;
   }
   if (obstacleCost(rows) > budget) return { valid: false, index: rows.length - 1, reason: 'presupuesto excedido' };
-  const combatProblem = encounterProblem(rows, encounter, atSpeed, remainingAmmo);
+  const combatProblem = encounterProblem(rows, encounter, atSpeed);
   return combatProblem ?? { valid: true, route };
 }

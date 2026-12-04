@@ -25,6 +25,8 @@ export class RoadAlien {
     this.health = this.maxHealth = encounter.health;
     this.damage = encounter.damage;
     this.cue = encounter.cue;
+    this.attackAfter = encounter.attackAfter ?? -Infinity;
+    this.boltFired = false;
     this.ammoReward = encounter.reward;
     this.interruptUntil = 0;
     this.age = 0;

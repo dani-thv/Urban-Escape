@@ -125,7 +125,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (!this.trial && !this.underground && !this.alienCombat.busy && this.chaseSystem.elapsedTime >= this.upgrades.nextOffer &&
         this.spawnerSystem.offerSafe(this.chaseSystem.playerSpeed, this.upgrades.timeScale) &&
-        this.upgrades.startOffer(this.chaseSystem.elapsedTime, this.spawnerSystem.reservedShots === 0)) {
+        this.upgrades.startOffer(this.chaseSystem.elapsedTime)) {
       this.openRunOverlay(false);
       return;
     }
@@ -150,8 +150,7 @@ export class GameScene extends Phaser.Scene {
     this.roadTools.checkLanding();
     if (this.isGameOver) return;
     this.pistol.update(deltaSeconds, actions, () => this.firePistol(), cue => this.audioManager.playPistolCue(cue, this.pistol.id),
-      this.upgrades.handsBusy || this.alienCombat.stunned || (this.roadTools.airborne && !this.alienCombat.captive),
-      () => this.spawnerSystem.canFire(this.pistolTarget()));
+      this.upgrades.handsBusy || this.alienCombat.stunned || (this.roadTools.airborne && !this.alienCombat.captive));
 
     // 3. Update Chase & Hazard Mechanics
     const maxTravel = this.alienCombat.captive ? 0 : this.upgrades.parrying && !this.upgrades.canPhaseScrap && !this.roadTools.aboveTraffic
@@ -168,7 +167,7 @@ export class GameScene extends Phaser.Scene {
 
     // 4. Update Spawner & Move World Objects
     this.spawnerSystem.update(worldDelta, this.chaseSystem.playerSpeed,
-      this.upgrades.nextOffer - this.chaseSystem.elapsedTime, this.upgrades.timeScale);
+      this.upgrades.nextOffer - this.chaseSystem.elapsedTime);
     const travel = worldDelta * this.chaseSystem.playerSpeed;
     this.grenade.update(deltaSeconds, travel);
     this.roadTools.update(deltaSeconds, travel);
