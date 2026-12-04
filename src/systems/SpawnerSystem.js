@@ -1,12 +1,21 @@
-import Phaser from 'phaser';
-import { GAME_CONSTANTS } from '../config/GameConfig.js';
+import { GAME_CONSTANTS as WORLD } from '../config/GameConfig.js';
+import { CARD_CONFIG, ECONOMY, LEVEL_CONFIG as LEVEL, MONSTER_CONFIG as MONSTER } from '../config/GameplayBalance.js';
 import { WorldObject, OBJECT_TYPES } from '../entities/WorldObject.js';
 import { RoadFissure, FISSURE } from '../entities/RoadFissure.js';
 import { RoadHole, ROAD_HOLE } from '../entities/RoadHole.js';
 import { AMMO, SCRAP, StreetSupply } from '../entities/StreetSupply.js';
-import { PISTOL_DAMAGE } from './Pistol.js';
+import { barricadeAimSeconds } from './Pistol.js';
+import { routesFor } from './SegmentRules.js';
+import { createRunRandom, currentPhase, debugRun, SegmentPlanner } from './SegmentPlanner.js';
 
-const LANES = [-1, 0, 1];
+const STREET_LEAD = LEVEL.streetSpawnDepth - WORLD.COLLISION_Z_THRESHOLD;
+const SCRAP_LEAD = WORLD.SCRAP_SPAWN_Z - WORLD.COLLISION_Z_THRESHOLD;
+const STRIDE_CAP = 1 + CARD_CONFIG.passives.stride.max * CARD_CONFIG.passives.stride.step;
+const OBJECT_FOR_CELL = {
+  car: OBJECT_TYPES.CAR, jump: OBJECT_TYPES.BARRIER_JUMP, duck: OBJECT_TYPES.FOOD_STAND_DUCK,
+  hole: ROAD_HOLE, fissure: FISSURE, metal: SCRAP, fragile: SCRAP,
+  ammo: AMMO, heal: OBJECT_TYPES.HEAL_ITEM, shortcut: OBJECT_TYPES.SHORTCUT
+};
 
 export class SpawnerSystem {
   constructor(scene, chaseSystem, pistol) {
@@ -14,46 +23,47 @@ export class SpawnerSystem {
     this.chaseSystem = chaseSystem;
     this.pistol = pistol;
     this.activeObjects = [];
-    this.distanceToWave = 0;
-    this.wave = 0;
-    this.safeLane = 0;
-    this.nextHoleWave = 3;
-    this.nextScrapWave = 4;
-    this.barricades = 0;
-
     this.pools = {};
-    for (const type of [...Object.values(OBJECT_TYPES), FISSURE, ROAD_HOLE, SCRAP, AMMO]) this.pools[type] = [];
+    for (const type of Object.values(OBJECT_FOR_CELL)) this.pools[type] = [];
+    this.reset();
     this.prewarm();
   }
 
-  /** Creates a few instances up front so the first spawns do not allocate. */
   prewarm() {
     const counts = {
-      [OBJECT_TYPES.CAR]: 3,
-      [FISSURE]: 2,
-      [ROAD_HOLE]: 1,
-      [SCRAP]: 3,
-      [AMMO]: 2,
-      [OBJECT_TYPES.BARRIER_JUMP]: 4,
-      [OBJECT_TYPES.FOOD_STAND_DUCK]: 4,
-      [OBJECT_TYPES.SHORTCUT]: 2,
-      [OBJECT_TYPES.HEAL_ITEM]: 2
+      [OBJECT_TYPES.CAR]: 3, [FISSURE]: 2, [ROAD_HOLE]: 1, [SCRAP]: 3, [AMMO]: 2,
+      [OBJECT_TYPES.BARRIER_JUMP]: 4, [OBJECT_TYPES.FOOD_STAND_DUCK]: 4,
+      [OBJECT_TYPES.SHORTCUT]: 2, [OBJECT_TYPES.HEAL_ITEM]: 2
     };
-    for (const [type, n] of Object.entries(counts)) {
-      for (let i = 0; i < n; i++) {
-        this.pools[type].push(this.createObject(type));
-      }
+    for (const [type, count] of Object.entries(counts)) {
+      for (let i = 0; i < count; i++) this.pools[type].push(this.createObject(type));
     }
   }
 
   reset() {
-    this.releaseAll();
-    this.distanceToWave = 0;
-    this.safeLane = 0;
-    this.nextHoleWave = 3;
-    this.nextScrapWave = 4;
+    this.progress = 0;
     this.barricades = 0;
-    this.wave = 0;
+    this.random = createRunRandom('street');
+    this.tunnelRandom = createRunRandom('tunnel');
+    this.planner = new SegmentPlanner(this.random);
+    this.tunnelPlanner = new SegmentPlanner(this.tunnelRandom, true);
+    this.lastSupply = { heal: -Infinity, ammo: -Infinity, shortcut: -Infinity, hole: -Infinity, scrap: -Infinity };
+    this.safeUntil = 0;
+    this.resetRoad();
+  }
+
+  resetRoad() {
+    this.releaseAll();
+    this.pending = [];
+    this.demanding = [];
+    this.previous = null;
+    this.fragile = null;
+  }
+
+  resumeFromTunnel() {
+    this.resetRoad();
+    const bound = LEVEL.surfaceGraceSeconds * MONSTER.maxBaseSpeed * STRIDE_CAP;
+    this.safeUntil = this.progress + LEVEL.surfaceGraceSeconds * this.peakSpeed(this.progress + bound, false);
   }
 
   releaseAll() {
@@ -64,7 +74,6 @@ export class SpawnerSystem {
     this.activeObjects.length = 0;
   }
 
-  /** Destroys everything (scene shutdown). */
   clearAll() {
     this.releaseAll();
     for (const pool of Object.values(this.pools)) {
@@ -73,20 +82,58 @@ export class SpawnerSystem {
     }
   }
 
-  update(deltaSeconds, playerSpeed) {
-    this.distanceToWave -= deltaSeconds * playerSpeed;
-    if (this.distanceToWave <= 0) {
-      const extraSpacing = this.spawnPattern();
-      this.distanceToWave += Phaser.Math.Between(820, 970) + extraSpacing;
+  peakSpeed(at, boost = true) {
+    return this.chaseSystem.baseSpeedAt(at * MONSTER.metersPerUnit) *
+      STRIDE_CAP * (boost ? MONSTER.shortcut.multiplier : 1);
+  }
+
+  get ammo() {
+    return this.pistol.rounds + this.pistol.reserve;
+  }
+
+  get reservedShots() {
+    const approaching = this.fragile?.intact && this.fragile.z >= WORLD.DESPAWN_Z
+      ? Math.ceil(this.fragile.health / ECONOMY.ammo.damage) : 0;
+    return approaching + this.pending.reduce((sum, row) => sum + row.shots, 0);
+  }
+
+  canFire(target) {
+    return this.ammo > this.reservedShots || (target === this.fragile && target?.intact);
+  }
+
+  travelBeforeScrap(lane) {
+    const gate = this.activeObjects.find(object => object.type === SCRAP && object.intact &&
+      object.laneIndex === lane && object.z >= WORLD.DESPAWN_Z);
+    return gate ? Math.max(0, gate.z - WORLD.COLLISION_Z_THRESHOLD - 1) : Infinity;
+  }
+
+  offerSafe(speed, timeScale) {
+    const realSpeed = speed * timeScale;
+    return this.chaseSystem.fissureTime === 0 && this.demanding.every(row =>
+      this.progress > row.end || row.at - this.progress > row.shootingLead + realSpeed * LEVEL.offerGuardSeconds);
+  }
+
+  update(delta, playerSpeed, secondsUntilOffer, timeScale) {
+    if (!this.pending.length && (!this.previous || this.previous.at - this.progress <= STREET_LEAD)) {
+      this.planSegment(playerSpeed * timeScale, secondsUntilOffer);
     }
 
-    // Update all active objects and recycle despawned ones (swap-remove, no splice)
+    while (this.pending.length) {
+      const row = this.pending[0];
+      const lead = row.shots ? SCRAP_LEAD : STREET_LEAD;
+      if (row.at - this.progress > lead) break;
+      this.pending.shift();
+      this.spawnRow(row);
+    }
+
+    this.progress += delta * playerSpeed;
+    this.demanding = this.demanding.filter(row => row.end >= this.progress);
     const list = this.activeObjects;
     for (let i = list.length - 1; i >= 0; i--) {
       const obj = list[i];
-      obj.update(deltaSeconds, playerSpeed);
-
+      obj.update(delta, playerSpeed);
       if (obj.isDespawned()) {
+        if (obj === this.fragile) this.fragile = null;
         obj.deactivate();
         this.pools[obj.type].push(obj);
         list[i] = list[list.length - 1];
@@ -95,66 +142,106 @@ export class SpawnerSystem {
     }
   }
 
-  randomObstacleType() {
-    return Math.random() > 0.5 ? OBJECT_TYPES.BARRIER_JUMP : OBJECT_TYPES.FOOD_STAND_DUCK;
+  planSegment(effectiveSpeed, secondsUntilOffer) {
+    const { elapsedTime, totalDistanceMeters } = this.chaseSystem;
+    const phase = currentPhase(elapsedTime, totalDistanceMeters);
+    const start = Math.ceil(Math.max(this.progress + STREET_LEAD, this.safeUntil));
+    const peak = this.peakSpeed(start);
+    const earliest = (start - this.progress) / peak;
+    // Effective speed includes wound, weapon and current time dilation.
+    const expected = (start - this.progress) / Math.max(1, effectiveSpeed);
+    const nearOffer = secondsUntilOffer <= 0 || (
+      secondsUntilOffer >= earliest - LEVEL.offerGuardSeconds &&
+      secondsUntilOffer <= expected + 3 * (LEVEL.minGapSeconds + LEVEL.offerGuardSeconds)
+    );
+    const lowAmmoRespite = this.ammo < ECONOMY.ammo.cylinder && start - this.lastSupply.ammo >= peak * ECONOMY.ammoSpacing;
+    const rest = this.progress < this.safeUntil || nearOffer || lowAmmoRespite;
+    const health = Math.min(ECONOMY.scrap.maxHealth,
+      ECONOMY.scrap.firstHealth + this.barricades * ECONOMY.scrap.healthStep);
+    const shots = Math.ceil(health / ECONOMY.ammo.damage);
+    // Use the unboosted ceiling here and leave enough road for any prior shortcut to expire.
+    const shootingLead = Math.ceil(barricadeAimSeconds(shots) * MONSTER.maxBaseSpeed * STRIDE_CAP);
+    const scrap = !rest && phase.difficulty >= 3 && !this.reservedShots && this.ammo >= shots &&
+      elapsedTime >= ECONOMY.scrap.firstSecond && start - this.lastSupply.scrap >= peak * ECONOMY.scrap.minSecondsBetween &&
+      start - this.lastSupply.shortcut >= peak * MONSTER.shortcut.duration && shootingLead < SCRAP_LEAD;
+    const gapSinceScrap = (start - this.lastSupply.scrap) / peak;
+    const segment = this.planner.next({
+      ...phase, previous: this.previous, maxRows: rest ? 1 : 3, start, rest,
+      speed: at => this.peakSpeed(at),
+      holes: !rest && phase.difficulty >= 2 && start - this.lastSupply.hole >= peak * LEVEL.holeSpacing,
+      ammo: this.ammo, scrap, shots, shootingLead,
+      scrapWeight: Math.min(14, 4 + Math.max(0, gapSinceScrap - ECONOMY.scrap.minSecondsBetween)),
+      weakLane: this.barricades === 0 ? 0 : Math.floor(this.random() * 3) - 1
+    });
+
+    const includesScrap = segment.rows.some(row => row.shots);
+    for (const row of segment.rows) {
+      this.placeSupplies(row, segment.rest, includesScrap);
+      if (row.cells.includes('hole')) this.lastSupply.hole = row.at;
+      if (row.shots) this.lastSupply.scrap = row.at;
+      const routes = routesFor(row);
+      if (row.shots || row.cells.includes('fissure') || row.cells.includes('hole') ||
+          routes.length < 2 || routes.every(route => route.action !== 'clear') ||
+          (segment.hard && row.cells.filter(cell => LEVEL.obstacleCost[cell]).length > 1)) {
+        this.demanding.push({ at: row.at, shootingLead: row.shootingLead,
+          end: row.at + (row.cells.includes('fissure') ? WORLD.FISSURE_LENGTH + 45 : 190) });
+      }
+    }
+    this.pending = segment.rows;
+    this.previous = segment.rows.at(-1) ?? this.previous;
+    debugRun('segmento calle', {
+      mode: segment.mode, template: segment.template, difficulty: segment.difficulty,
+      lead: this.chaseSystem.monsterDistance, health: this.chaseSystem.health, ammo: this.ammo
+    });
   }
 
-  spawnPattern() {
-    const wave = this.wave++;
-    if (wave === 0) {
-      this.safeLane = Phaser.Math.RND.pick([-1, 1]);
-      this.spawnObject(OBJECT_TYPES.CAR, 0);
-      return 0;
+  placeSupplies(row, rest, scrapSegment) {
+    const peak = this.peakSpeed(row.at);
+    const since = kind => (row.at - this.lastSupply[kind]) / peak;
+    const roomForAmmo = this.pistol.reserveCapacity - this.pistol.reserve;
+    const health = this.chaseSystem.health;
+    const { criticalHealth, lowHealth, lowAmmo, healthChance, ammoChance, shortcutChance } = ECONOMY.supply;
+    const canHeal = health <= lowHealth && since('heal') >= ECONOMY.drinkSpacing;
+    const canAmmo = roomForAmmo >= ECONOMY.ammo.box && since('ammo') >= ECONOMY.ammoSpacing;
+    const recovery = canAmmo && this.ammo < ECONOMY.ammo.cylinder;
+    for (const [lane, cell] of row.cells.entries()) {
+      if (cell === 'heal' && !canHeal) row.cells[lane] = 'clear';
+      if (cell === 'ammo' && !canAmmo && !scrapSegment) row.cells[lane] = 'clear';
     }
+    const preset = row.cells.find(cell => cell === 'heal' || cell === 'ammo');
+    if (preset && (!recovery || preset === 'ammo')) {
+      row.recovery = recovery;
+      this.lastSupply[preset] = row.at;
+      return;
+    }
+    if (row.shots) return;
+    const clear = [0, 1, 2].filter(lane => row.cells[lane] === 'clear' || (recovery && row.cells[lane] === 'heal'));
+    if (!clear.length) return;
+    const chance = this.random();
+    let supply = null;
+    if (recovery || (canAmmo && this.ammo <= lowAmmo && chance < ammoChance.low)) supply = 'ammo';
+    else if (canHeal && chance < (health <= criticalHealth ? healthChance.critical : rest ? healthChance.rest : healthChance.street)) supply = 'heal';
+    else if (canAmmo && chance < (rest ? ammoChance.rest : ammoChance.street)) supply = 'ammo';
+    else if (!scrapSegment && since('shortcut') >= MONSTER.shortcut.cooldown &&
+        chance > 1 - (rest ? shortcutChance.rest : shortcutChance.street)) supply = 'shortcut';
+    if (!supply) return;
+    row.cells[clear[Math.floor(this.random() * clear.length)]] = supply;
+    row.recovery = recovery;
+    this.lastSupply[supply] = row.at;
+    if (row.cells.includes('heal')) this.lastSupply.heal = row.at;
+  }
 
-    const health = Math.min(150, 50 + 25 * this.barricades);
-    const needsAmmo = this.pistol.rounds + this.pistol.reserve < health / PISTOL_DAMAGE;
-    const hole = wave >= this.nextHoleWave && (wave === 3 || !needsAmmo);
-    if (!hole && needsAmmo) {
-      this.spawnObject(AMMO, 0, GAME_CONSTANTS.SPAWN_Z, 0, true);
-      return 480;
-    }
-    if (!hole && wave >= this.nextScrapWave) {
-      const weakLane = this.barricades === 0 ? 0 : Phaser.Math.RND.pick(LANES);
-      this.nextScrapWave = wave + Phaser.Math.Between(5, 8);
-      this.barricades++;
-      for (const lane of LANES) this.spawnObject(SCRAP, lane, GAME_CONSTANTS.SCRAP_SPAWN_Z, health, false, lane === weakLane);
-      if (this.barricades > 1) this.spawnObject(this.randomObstacleType(), weakLane, GAME_CONSTANTS.SCRAP_SPAWN_Z - 1100);
-      return GAME_CONSTANTS.SCRAP_SPAWN_Z - GAME_CONSTANTS.SPAWN_Z + 320;
-    }
-
-    const previousLane = this.safeLane;
-    const safeChoices = LANES.filter(lane => Math.abs(lane - previousLane) <= 1);
-    this.safeLane = Phaser.Math.RND.pick(safeChoices);
-    const blocked = LANES.filter(lane => lane !== this.safeLane);
-    const hazardLane = blocked.includes(previousLane) ? previousLane : Phaser.Math.RND.pick(blocked);
-    const otherLane = blocked.find(lane => lane !== hazardLane);
-    const fissured = !hole && (wave === 1 || (wave > 2 && Math.random() < 0.32));
-
-    if (hole) {
-      this.nextHoleWave = wave + Phaser.Math.Between(4, 7);
-      this.spawnObject(ROAD_HOLE, hazardLane);
-    } else if (fissured) {
-      this.spawnObject(FISSURE, hazardLane);
-      if (wave > 2) this.spawnObject(this.randomObstacleType(), otherLane);
-    } else if (wave === 2 || Math.random() < 0.46) {
-      this.spawnObject(OBJECT_TYPES.CAR, hazardLane);
-      if (Math.random() < 0.55) this.spawnObject(this.randomObstacleType(), otherLane);
-    } else {
-      this.spawnObject(this.randomObstacleType(), hazardLane);
-      if (Math.random() < 0.5) this.spawnObject(this.randomObstacleType(), otherLane);
-    }
-
-    // Rewards highlight the clear route, never overlap an obstacle.
-    const healChance = Phaser.Math.Linear(0.42, 0.10, this.chaseSystem.getHealthRatio());
-    if (Math.random() < healChance) {
-      this.spawnObject(OBJECT_TYPES.HEAL_ITEM, this.safeLane);
-    } else if (this.pistol.reserve <= this.pistol.reserveCapacity - 6 && Math.random() < 0.35) {
-      this.spawnObject(AMMO, this.safeLane);
-    } else if (Math.random() < 0.20) {
-      this.spawnObject(OBJECT_TYPES.SHORTCUT, this.safeLane);
-    }
-    return fissured ? GAME_CONSTANTS.FISSURE_LENGTH : hole ? 170 : 0;
+  spawnRow(row) {
+    const z = WORLD.COLLISION_Z_THRESHOLD + row.at - this.progress;
+    if (row.shots) this.barricades++;
+    row.cells.forEach((cell, index) => {
+      const type = OBJECT_FOR_CELL[cell];
+      if (!type) return;
+      const fragile = cell === 'fragile';
+      const object = this.spawnObject(type, index - 1, z, row.shots * ECONOMY.ammo.damage,
+        Boolean(row.recovery && type === AMMO), fragile);
+      if (fragile) this.fragile = object;
+    });
   }
 
   createObject(type) {
@@ -164,10 +251,9 @@ export class SpawnerSystem {
     return new WorldObject(this.scene, type);
   }
 
-  spawnObject(type, laneIndex, z = GAME_CONSTANTS.SPAWN_Z, health, recovery = false, fragile = false) {
-    const pool = this.pools[type];
-    const obj = pool.length > 0 ? pool.pop() : this.createObject(type);
-    obj.spawn(laneIndex, z, health, recovery, fragile);
+  spawnObject(type, lane, z, health, recovery, fragile) {
+    const obj = this.pools[type].pop() ?? this.createObject(type);
+    obj.spawn(lane, z, health, recovery, fragile);
     this.activeObjects.push(obj);
     return obj;
   }

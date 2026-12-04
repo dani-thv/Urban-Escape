@@ -1,10 +1,12 @@
 import { GAME_CONSTANTS as WORLD, VIEW } from '../config/GameConfig.js';
+import { CARD_CONFIG, LEVEL_CONFIG } from '../config/GameplayBalance.js';
 import { settings } from '../config/Settings.js';
 import { PerspectiveEngine } from './PerspectiveEngine.js';
+import { debugRun } from './SegmentPlanner.js';
 import { FONT, MENU_TONES } from '../ui/UiKit.js';
 
-const SPEED = 415;
-const EXIT = 4210;
+const TUNNEL = LEVEL_CONFIG.tunnel;
+const EXIT = TUNNEL.exit;
 const LAND_AT = 0.54;
 const STAND_AT = 2.83;
 const RUN_AT = 3.8;
@@ -16,14 +18,29 @@ const LANDING_EYELIDS = [
 ];
 const TUNNEL_EDGE = 1.75;
 const CEILING = WORLD.BASE_WORLD_Y - 315;
-const PATTERN = [
-  [700, 0, 'jump'], [1260, 1, 'wall'], [1840, 0, 'duck'],
-  [2430, -1, 'wall'], [3000, 0, 'jump'], [3540, 1, 'duck']
-];
 const clamp = value => Math.min(1, Math.max(0, value));
 
+function planTunnel(planner, random, phase, report) {
+  const exitLane = Math.floor(random() * 3) - 1;
+  const exit = { at: EXIT, cells: WORLD.LANES.map(lane => lane === exitLane ? 'exit' : 'wall') };
+  const speed = () => TUNNEL.speed * Math.max(...CARD_CONFIG.tools.mask.tunnelSpeed);
+  const rows = [];
+  while (rows.length < TUNNEL.rows) {
+    const segment = planner.next({
+      ...phase, difficulty: Math.max(2, phase.difficulty), speed, start: TUNNEL.startLead,
+      previous: rows.at(-1), maxRows: Math.min(2, TUNNEL.rows - rows.length), exit
+    });
+    if (!segment.rows.length) break;
+    rows.push(...segment.rows);
+    report(segment);
+  }
+  const obstacles = rows.flatMap(row => row.cells.flatMap((type, lane) =>
+    type === 'clear' ? [] : [{ z: row.at, lane: lane - 1, type, passed: false }]));
+  return { exitLane, obstacles };
+}
+
 export class UndergroundRun {
-  constructor(scene, player, audio, onLanding, hitLimit = 2) {
+  constructor(scene, player, audio, onLanding, hitLimit, { planner, random, phase, chase, pistol }) {
     this.scene = scene;
     this.player = player;
     this.audio = audio;
@@ -35,12 +52,16 @@ export class UndergroundRun {
     this.hits = 0;
     this.hitLimit = hitLimit;
     this.speed = 0;
-    this.exitLane = Math.floor(Math.random() * 3) - 1;
+    const tunnel = planTunnel(planner, random, phase, segment => debugRun('segmento túnel', {
+      mode: segment.mode, template: segment.template, difficulty: segment.difficulty,
+      lead: chase.monsterDistance, health: chase.health, ammo: pistol.rounds + pistol.reserve
+    }));
+    this.exitLane = tunnel.exitLane;
     this.hitWall = false;
     this.hitAge = 1;
     this.landed = false;
     this.floorPoints = [{}, {}, {}, {}];
-    this.obstacles = PATTERN.map(([z, lane, type]) => ({ z, lane, type, passed: false }));
+    this.obstacles = tunnel.obstacles;
     this.world = scene.add.graphics().setDepth(1600);
     this.shade = scene.add.graphics().setDepth(1601);
     this.hint = scene.add.text(26, 66, '', {
@@ -73,7 +94,7 @@ export class UndergroundRun {
   }
 
   advance(delta, actions, speedMultiplier, parrying) {
-    const speed = SPEED * speedMultiplier * (this.hitAge < 0.45 ? 0.66 : 1);
+    const speed = TUNNEL.speed * speedMultiplier * (this.hitAge < TUNNEL.hitSlowTime ? TUNNEL.hitSlowMultiplier : 1);
     this.speed = speed;
     this.player.update(delta, speed, actions);
     this.distance += delta * speed;

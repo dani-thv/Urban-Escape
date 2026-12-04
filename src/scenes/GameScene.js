@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { GAME_CONSTANTS, ASSET_KEYS, VIEW } from '../config/GameConfig.js';
+import { ECONOMY, MONSTER_CONFIG } from '../config/GameplayBalance.js';
 import { settings } from '../config/Settings.js';
 import { PerspectiveEngine } from '../systems/PerspectiveEngine.js';
 import { ChaseSystem } from '../systems/ChaseSystem.js';
@@ -11,6 +12,7 @@ import { AudioManager } from '../systems/AudioManager.js';
 import { FISSURE } from '../entities/RoadFissure.js';
 import { ROAD_HOLE } from '../entities/RoadHole.js';
 import { UndergroundRun } from '../systems/UndergroundRun.js';
+import { currentPhase } from '../systems/SegmentPlanner.js';
 import { PlayerState } from '../entities/PlayerState.js';
 import { InputManager } from '../input/InputManager.js';
 import { BackgroundEffects } from '../systems/BackgroundEffects.js';
@@ -96,7 +98,9 @@ export class GameScene extends Phaser.Scene {
       this.openPause();
       return;
     }
-    if (!this.underground && this.upgrades.startOffer(this.chaseSystem.elapsedTime)) {
+    if (!this.underground && this.chaseSystem.elapsedTime >= this.upgrades.nextOffer &&
+        this.spawnerSystem.offerSafe(this.chaseSystem.playerSpeed, this.upgrades.timeScale) &&
+        this.upgrades.startOffer(this.chaseSystem.elapsedTime)) {
       this.openRunOverlay(false);
       return;
     }
@@ -119,15 +123,19 @@ export class GameScene extends Phaser.Scene {
     // 2. Update Player Entity & Movement
     this.playerState.update(deltaSeconds, this.chaseSystem.playerSpeed, actions);
     this.pistol.update(deltaSeconds, actions, () => this.firePistol(), cue => this.audioManager.playPistolCue(cue),
-      this.upgrades.handsBusy);
+      this.upgrades.handsBusy, () => this.spawnerSystem.canFire(this.pistolTarget()));
 
     // 3. Update Chase & Hazard Mechanics
-    const worldDelta = deltaSeconds * this.upgrades.timeScale;
-    this.chaseSystem.update(worldDelta, this.pistol.speedMultiplier * this.upgrades.streetSpeed, deltaSeconds,
-      this.upgrades.protectedFromFissures);
+    const maxTravel = this.upgrades.parrying
+      ? this.spawnerSystem.travelBeforeScrap(Math.round(this.playerState.playerX / GAME_CONSTANTS.LANE_WIDTH))
+      : Infinity;
+    const worldDelta = this.chaseSystem.update(deltaSeconds * this.upgrades.timeScale,
+      this.pistol.speedMultiplier * this.upgrades.streetSpeed, deltaSeconds,
+      this.upgrades.protectedFromFissures, maxTravel);
 
     // 4. Update Spawner & Move World Objects
-    this.spawnerSystem.update(worldDelta, this.chaseSystem.playerSpeed);
+    this.spawnerSystem.update(worldDelta, this.chaseSystem.playerSpeed,
+      this.upgrades.nextOffer - this.chaseSystem.elapsedTime, this.upgrades.timeScale);
 
     // 5. Render Pseudo-3D Road & Parallax
     this.renderRoadAndParallax(worldDelta);
@@ -149,7 +157,7 @@ export class GameScene extends Phaser.Scene {
     // 8. Game Over Trigger
     if (this.chaseSystem.isCaught()) {
       if (this.upgrades.parrying && this.chaseSystem.health > 0) {
-        if (this.chaseSystem.monsterDistance <= 0) this.chaseSystem.increaseLead(10);
+        if (this.chaseSystem.monsterDistance <= 0) this.chaseSystem.increaseLead(MONSTER_CONFIG.parryLeadFloor);
       } else {
         this.triggerGameOver();
       }
@@ -308,11 +316,7 @@ export class GameScene extends Phaser.Scene {
 
       if (obj.type === SCRAP) {
         if (obj.consumeArrivalSound()) this.audioManager.playPistolCue('arrival');
-        if (obj.intact && !obj.parried && obj.reaches(lane)) {
-          if (this.upgrades.parrying) {
-            obj.parried = true;
-            continue;
-          }
+        if (obj.intact && obj.reaches(lane) && !this.upgrades.parrying) {
           this.triggerGameOver('scrap');
           return;
         }
@@ -355,8 +359,7 @@ export class GameScene extends Phaser.Scene {
     this.chaseSystem.updateFissure(touchingFissure, deltaSeconds, this.upgrades.parrying, this.upgrades.protectedFromFissures);
   }
 
-  firePistol() {
-    this.audioManager.playPistolCue('fire');
+  pistolTarget() {
     const lane = Math.round(this.playerState.playerX / GAME_CONSTANTS.LANE_WIDTH);
     let target = null;
     for (const object of this.spawnerSystem.getActiveObjects()) {
@@ -364,6 +367,12 @@ export class GameScene extends Phaser.Scene {
         object.z < GAME_CONSTANTS.DESPAWN_Z) continue;
       if (!target || object.z < target.z) target = object;
     }
+    return target;
+  }
+
+  firePistol() {
+    this.audioManager.playPistolCue('fire');
+    const target = this.pistolTarget();
     if (target) {
       const broken = target.shoot();
       this.audioManager.playPistolCue(broken ? 'collapse' : target.fragile ? 'hit' : 'metal');
@@ -378,7 +387,7 @@ export class GameScene extends Phaser.Scene {
     switch (hitResult.action) {
       case 'damage': {
         if (!this.playerState.isInvulnerable() && !this.upgrades.parrying) {
-          this.playerState.setInvulnerable(1.2);
+          this.playerState.setInvulnerable(ECONOMY.health.impactGrace);
           this.chaseSystem.takeDamage(hitResult.damage ?? GAME_CONSTANTS.OBSTACLE_DAMAGE);
           this.audioManager.playHit();
           if (settings.get('screenShake')) this.cameras.main.shake(320, 0.022);
@@ -387,7 +396,7 @@ export class GameScene extends Phaser.Scene {
         break;
       }
       case 'shortcut': {
-        this.chaseSystem.activateShortcut(2.5);
+        this.chaseSystem.activateShortcut();
         this.audioManager.playShortcut();
         this.flash(150, 91, 103, 110);
         break;
@@ -410,13 +419,22 @@ export class GameScene extends Phaser.Scene {
       if (!this.upgrades.parrying) this.chaseSystem.takeDamage(fallDamage, 0);
       if (settings.get('screenShake')) this.cameras.main.shake(210, 0.013);
       return this.chaseSystem.health > 0;
-    }, this.upgrades.tunnelHitLimit);
+    }, this.upgrades.tunnelHitLimit, {
+      planner: this.spawnerSystem.tunnelPlanner,
+      random: this.spawnerSystem.tunnelRandom,
+      phase: currentPhase(this.chaseSystem.elapsedTime, this.chaseSystem.totalDistanceMeters),
+      chase: this.chaseSystem,
+      pistol: this.pistol
+    });
   }
 
   returnToStreet() {
     const lane = this.underground.surfaceLane;
     this.underground.destroy();
     this.underground = null;
+    this.spawnerSystem.resumeFromTunnel();
+    this.chaseSystem.increaseLead(Math.max(0, MONSTER_CONFIG.surfaceLeadFloor - this.chaseSystem.monsterDistance));
+    this.chaseSystem.shortcutTimer = 0;
     this.playerState.reset();
     this.playerState.setLane(lane);
     this.playerState.playerX = this.playerState.targetPlayerX;

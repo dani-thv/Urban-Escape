@@ -32,7 +32,6 @@ export class StreetSupply {
     this.dust = 0;
     this.age = 0;
     this.arrivalSound = false;
-    this.parried = false;
   }
 
   update(delta, speed) {

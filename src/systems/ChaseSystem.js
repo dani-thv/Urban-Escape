@@ -1,5 +1,6 @@
-import Phaser from 'phaser';
-import { GAME_CONSTANTS } from '../config/GameConfig.js';
+import { ECONOMY, MONSTER_CONFIG as MONSTER } from '../config/GameplayBalance.js';
+
+const clampLead = lead => Math.min(MONSTER.maxLead, Math.max(0, lead));
 
 export class ChaseSystem {
   constructor() {
@@ -9,51 +10,52 @@ export class ChaseSystem {
   reset() {
     this.elapsedTime = 0;
     this.totalDistanceMeters = 0;
-    this.health = GAME_CONSTANTS.PLAYER_MAX_HEALTH;
+    this.health = ECONOMY.health.max;
     this.damageMultiplier = 1;
-    this.monsterDistance = GAME_CONSTANTS.MAX_MONSTER_DISTANCE;
+    this.monsterDistance = MONSTER.startLead;
+    this.lastMistake = -Infinity;
+    this.nextShortcut = 0;
     this.shortcutTimer = 0;
     this.fissureTime = 0;
     this.fissureExposure = 0;
     this.tentacleCaught = false;
-    this.playerSpeed = GAME_CONSTANTS.BASE_SPEED;
-    this.monsterSpeed = GAME_CONSTANTS.BASE_SPEED * 0.93;
-    this.baseSpeed = GAME_CONSTANTS.BASE_SPEED;
+    this.playerSpeed = MONSTER.baseSpeed;
+    this.monsterSpeed = MONSTER.baseSpeed * MONSTER.farPace;
+    this.baseSpeed = MONSTER.baseSpeed;
   }
 
-  update(deltaSeconds, movementMultiplier = 1, playSeconds = deltaSeconds, protectedFromFissures = false) {
+  baseSpeedAt(meters) {
+    const progress = meters / (MONSTER.baseSpeed * MONSTER.metersPerUnit);
+    return Math.min(MONSTER.maxBaseSpeed, MONSTER.baseSpeed + MONSTER.acceleration * progress);
+  }
+
+  update(deltaSeconds, movementMultiplier = 1, playSeconds = deltaSeconds, protectedFromFissures = false,
+    maxTravel = Infinity) {
     this.elapsedTime += playSeconds;
+    this.baseSpeed = this.baseSpeedAt(this.totalDistanceMeters);
 
-    if (this.shortcutTimer > 0) {
-      this.shortcutTimer = Math.max(0, this.shortcutTimer - deltaSeconds);
-    }
+    const shortcutMultiplier = this.shortcutTimer > 0 ? MONSTER.shortcut.multiplier : 1;
+    const drag = this.fissureTime <= 0 ? 1 :
+      protectedFromFissures ? MONSTER.fissure.protectedDrag : MONSTER.fissure.drag;
+    const healthRatio = this.getHealthRatio();
+    const sustainableSpeed = this.baseSpeed *
+      (MONSTER.injuredSpeedFloor + (1 - MONSTER.injuredSpeedFloor) * healthRatio);
+    this.playerSpeed = sustainableSpeed * shortcutMultiplier * drag * movementMultiplier;
+    const advance = Math.min(deltaSeconds, maxTravel / this.playerSpeed);
+    this.shortcutTimer = Math.max(0, this.shortcutTimer - deltaSeconds);
+    const leadRatio = this.monsterDistance / MONSTER.maxLead;
+    const pace = MONSTER.nearPace + (MONSTER.farPace - MONSTER.nearPace) * leadRatio;
+    this.monsterSpeed = sustainableSpeed * pace +
+      this.baseSpeed * MONSTER.injuryPressure * (1 - healthRatio) * leadRatio;
 
-    // 1. Progressive acceleration
-    this.baseSpeed = Math.min(
-      GAME_CONSTANTS.MAX_SPEED,
-      GAME_CONSTANTS.BASE_SPEED + GAME_CONSTANTS.ACCELERATION * this.elapsedTime
-    );
-
-    const healthRatio = this.health / GAME_CONSTANTS.PLAYER_MAX_HEALTH;
-    const shortcutMultiplier = this.shortcutTimer > 0 ? 1.30 : 1.0;
-
-    // 2. Player effective speed
-    const drag = this.fissureTime > 0 ? (protectedFromFissures ? 0.76 : GAME_CONSTANTS.FISSURE_SPEED_MULTIPLIER) : 1;
-    this.playerSpeed = this.baseSpeed * (0.55 + 0.45 * healthRatio) * shortcutMultiplier * drag * movementMultiplier;
-
-    // 3. Monster speed
-    this.monsterSpeed = this.baseSpeed * (1.18 - 0.25 * healthRatio);
-
-    // 4. Distance gap delta
-    const relativeDelta = (this.playerSpeed - this.monsterSpeed) * 0.05 * deltaSeconds;
-    this.monsterDistance = Phaser.Math.Clamp(
-      this.monsterDistance + relativeDelta,
-      0,
-      GAME_CONSTANTS.MAX_MONSTER_DISTANCE
-    );
-
-    // Distance accumulated in meters for score tracking
-    this.totalDistanceMeters += (this.playerSpeed * deltaSeconds * 0.05);
+    const safe = this.elapsedTime - this.lastMistake > MONSTER.mistakeWindow && this.fissureTime === 0;
+    const recovery = safe ? MONSTER.recoveryRate * (1 - leadRatio) : 0;
+    const change = (this.playerSpeed - this.monsterSpeed) * MONSTER.metersPerUnit * MONSTER.chaseTempo + recovery;
+    const protectedLead = this.fissureTime > 0 && protectedFromFissures && this.monsterDistance > 0
+      ? MONSTER.fissure.protectedLeadFloor : 0;
+    this.monsterDistance = Math.max(protectedLead, clampLead(this.monsterDistance + change * advance));
+    this.totalDistanceMeters += this.playerSpeed * advance * MONSTER.metersPerUnit;
+    return advance;
   }
 
   updateFissure(touching, delta, parrying = false, protectedFromFissures = false) {
@@ -63,30 +65,36 @@ export class ChaseSystem {
       return;
     }
     this.fissureTime += delta;
-    this.fissureExposure = (parrying || protectedFromFissures) ? 0 : this.fissureExposure + delta;
+    if (!parrying && !protectedFromFissures) this.fissureExposure += delta;
     if (!parrying && this.health > 0) {
       const minimum = protectedFromFissures ? Math.min(1, this.health) : 0;
-      this.health = Math.max(minimum, this.health - GAME_CONSTANTS.FISSURE_DAMAGE_PER_SECOND * delta * this.damageMultiplier);
+      this.health = Math.max(minimum, this.health - MONSTER.fissure.damage * delta * this.damageMultiplier);
     }
-    this.tentacleCaught = this.health <= 0 || this.fissureExposure >= GAME_CONSTANTS.FISSURE_GRAB_TIME;
+    this.tentacleCaught = this.health <= 0 || this.fissureExposure >= MONSTER.fissure.grabTime;
   }
 
-  takeDamage(amount = GAME_CONSTANTS.OBSTACLE_DAMAGE, distancePenalty = 15) {
+  takeDamage(amount = ECONOMY.health.obstacle, distancePenalty = MONSTER.hitPenalty) {
     this.health = Math.max(0, this.health - amount * this.damageMultiplier);
-    this.monsterDistance = Math.max(0, this.monsterDistance - distancePenalty);
+    if (!distancePenalty) return;
+    const chained = this.elapsedTime - this.lastMistake <= MONSTER.mistakeWindow;
+    this.lastMistake = this.elapsedTime;
+    this.monsterDistance = chained ? 0 : Math.min(this.monsterDistance,
+      Math.max(MONSTER.firstHitLeadFloor, this.monsterDistance - distancePenalty));
   }
 
-  heal(amount = GAME_CONSTANTS.HEAL_AMOUNT) {
-    this.health = Math.min(GAME_CONSTANTS.PLAYER_MAX_HEALTH, this.health + amount);
+  heal(amount = ECONOMY.health.drink) {
+    this.health = Math.min(ECONOMY.health.max, this.health + amount);
   }
 
-  activateShortcut(duration = 2.5) {
-    this.shortcutTimer = duration;
-    this.increaseLead(20);
+  activateShortcut() {
+    if (this.elapsedTime < this.nextShortcut) return;
+    this.nextShortcut = this.elapsedTime + MONSTER.shortcut.cooldown;
+    this.shortcutTimer = MONSTER.shortcut.duration;
+    this.increaseLead(MONSTER.shortcut.lead);
   }
 
   increaseLead(amount) {
-    this.monsterDistance = Math.min(GAME_CONSTANTS.MAX_MONSTER_DISTANCE, this.monsterDistance + amount);
+    this.monsterDistance = clampLead(this.monsterDistance + amount);
   }
 
   isCaught() {
@@ -94,11 +102,11 @@ export class ChaseSystem {
   }
 
   getHealthRatio() {
-    return this.health / GAME_CONSTANTS.PLAYER_MAX_HEALTH;
+    return this.health / ECONOMY.health.max;
   }
 
   getMonsterDangerRatio() {
     // 0 = Far away, 1 = Caught
-    return 1 - (this.monsterDistance / GAME_CONSTANTS.MAX_MONSTER_DISTANCE);
+    return 1 - (this.monsterDistance / MONSTER.maxLead);
   }
 }

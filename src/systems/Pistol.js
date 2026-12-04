@@ -1,12 +1,20 @@
-export const PISTOL_CAPACITY = 6;
-export const RESERVE_CAPACITY = 18;
-export const PISTOL_DAMAGE = 25;
+import { ECONOMY, LEVEL_CONFIG } from '../config/GameplayBalance.js';
+
+const AMMO = ECONOMY.ammo;
+export const PISTOL_CAPACITY = AMMO.cylinder;
+export const RESERVE_CAPACITY = AMMO.reserve;
+export const PISTOL_DAMAGE = AMMO.damage;
 
 const DRAW = 0.12;
 const RECOIL = 0.15;
 const RELOAD = 0.68;
 const HOLSTER = 0.24;
-const SHOT_SLOW_TIME = 0.28;
+
+export function barricadeAimSeconds(shots) {
+  // Include the reveal, lateral aim, a partial magazine and one reload.
+  return DRAW + RELOAD + (shots - 1) * RECOIL + shots * 0.03 +
+    LEVEL_CONFIG.reactionSeconds + LEVEL_CONFIG.frameMargin + 0.51;
+}
 
 export class Pistol {
   constructor() {
@@ -30,18 +38,18 @@ export class Pistol {
   }
 
   get speedMultiplier() {
-    return this.slowTime > 0 ? 1 - 0.12 * (this.slowTime / SHOT_SLOW_TIME) : 1;
+    return 1 - AMMO.shotDrag * this.slowTime / AMMO.shotDragTime;
   }
 
   collect() {
     if (this.reserve >= this.reserveCapacity) return false;
-    this.reserve = Math.min(this.reserveCapacity, this.reserve + PISTOL_CAPACITY);
+    this.reserve = Math.min(this.reserveCapacity, this.reserve + AMMO.box);
     return true;
   }
 
-  increaseReserve() {
-    this.reserveCapacity += PISTOL_CAPACITY;
-    this.collect();
+  increaseReserve(amount = AMMO.box) {
+    this.reserveCapacity += amount;
+    this.reserve = Math.min(this.reserveCapacity, this.reserve + amount);
   }
 
   setPose(pose, duration = 0) {
@@ -49,7 +57,7 @@ export class Pistol {
     this.remaining = this.duration = duration;
   }
 
-  update(delta, actions, onFire, onSound, handsBusy) {
+  update(delta, actions, onFire, onSound, handsBusy, canFire) {
     this.slowTime = Math.max(0, this.slowTime - delta);
     if (handsBusy) {
       this.stow();
@@ -82,11 +90,11 @@ export class Pistol {
       if (action === 'reload') {
         this.setPose('reload', RELOAD);
         onSound('reload');
-      } else if (this.rounds === 0) {
+      } else if (this.rounds === 0 || canFire?.() === false) {
         onSound('empty');
       } else {
         this.rounds--;
-        this.slowTime = SHOT_SLOW_TIME;
+        this.slowTime = AMMO.shotDragTime;
         this.setPose('recoil', RECOIL * this.cadenceMultiplier);
         onFire();
       }

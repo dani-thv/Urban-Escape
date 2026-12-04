@@ -77,7 +77,7 @@ export class PlayerState {
     this.setDucking(actions.duck);
 
     // 2. Lateral Smooth Interpolation (Quick snappy lane change)
-    this.playerX = Phaser.Math.Linear(this.playerX, this.targetPlayerX, 1 - Math.pow(0.001, deltaSeconds));
+    this.playerX = Phaser.Math.Linear(this.playerX, this.targetPlayerX, 1 - Math.pow(GAME_CONSTANTS.LANE_SMOOTHING, deltaSeconds));
 
     // 3. Jump Physics Simulation
     if (this.isJumping) {
@@ -93,7 +93,7 @@ export class PlayerState {
 
     // 4. Ducking Smooth Transition (45% drop)
     const targetDuck = this.isDucking ? 1 : 0;
-    this.duckFactor = Phaser.Math.Linear(this.duckFactor, targetDuck, 1 - Math.pow(0.0001, deltaSeconds));
+    this.duckFactor = Phaser.Math.Linear(this.duckFactor, targetDuck, 1 - Math.pow(GAME_CONSTANTS.DUCK_SMOOTHING, deltaSeconds));
     const duckOffset = - (GAME_CONSTANTS.BASE_WORLD_Y * GAME_CONSTANTS.DUCK_CAMERA_REDUCTION * this.duckFactor);
 
     // 5. Head Bobbing (Reacts to running speed, muted while jumping)
