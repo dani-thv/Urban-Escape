@@ -5,6 +5,7 @@ import { FONT, MENU_TONES, bindResize, MenuNavigator } from '../ui/UiKit.js';
 import { drawMenuRoom } from '../ui/MenuRoom.js';
 import { drawPixelIcon } from '../ui/PixelIcons.js';
 import { isTutorialCompleted } from '../systems/Tutorial.js';
+import { isTouchDevice } from '../input/TouchControls.js';
 
 export const BEST_DISTANCE_KEY = 'urbanEscape.bestDistance';
 
@@ -103,7 +104,7 @@ export class MenuScene extends Phaser.Scene {
       layer.setDisplaySize(320 * cover, 180 * cover).setPosition(w / 2, h / 2);
     }
     const scale = Math.min(w / 1280, h / 720, 1.45);
-    const x = Math.round(w * 0.105);
+    const x = Math.round(w * (isTouchDevice() ? 0.27 : 0.105));
     const y = Math.round(h * 0.22);
     this.kicker.setPosition(x, y).setScale(scale);
     this.title.setPosition(x, y + 40 * scale).setScale(scale);

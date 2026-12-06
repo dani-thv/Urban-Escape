@@ -12,6 +12,7 @@ import { ControlsScene } from './scenes/ControlsScene.js';
 import { RunOverlay } from './scenes/RunOverlay.js';
 import { AchievementsScene } from './scenes/AchievementsScene.js';
 import { AlmanacScene } from './scenes/AlmanacScene.js';
+import { initTouchControls } from './input/TouchControls.js';
 
 const config = {
   type: Phaser.AUTO,
@@ -38,6 +39,7 @@ const config = {
     // and the extra space is added on the longer side (no stretching, no bars)
     mode: Phaser.Scale.EXPAND,
     autoCenter: Phaser.Scale.CENTER_BOTH,
+    fullscreenTarget: 'game-container',
     width: GAME_CONSTANTS.WIDTH,
     height: GAME_CONSTANTS.HEIGHT
   },
@@ -59,6 +61,7 @@ const config = {
 
 window.addEventListener('DOMContentLoaded', () => {
   const game = new Phaser.Game(config);
+  initTouchControls(game);
 
   // Keep the shared viewport in sync with the canvas size. Registered before any
   // scene's own resize listener, so scenes always read an up-to-date VIEW.

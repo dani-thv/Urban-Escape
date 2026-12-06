@@ -15,6 +15,7 @@ import { UndergroundRun } from '../systems/UndergroundRun.js';
 import { currentPhase } from '../systems/SegmentPlanner.js';
 import { PlayerState } from '../entities/PlayerState.js';
 import { InputManager } from '../input/InputManager.js';
+import { setTouchInGame } from '../input/TouchControls.js';
 import { BackgroundEffects } from '../systems/BackgroundEffects.js';
 import { AlienCombat } from '../systems/AlienCombat.js';
 import { Grenade } from '../systems/Grenade.js';
@@ -129,11 +130,14 @@ export class GameScene extends Phaser.Scene {
 
     // 6. Pause handling: resume event comes from PauseScene
     this.events.on(Phaser.Scenes.Events.RESUME, this.onResume, this);
+    this.onPauseTouch = () => setTouchInGame(false);
+    this.events.on(Phaser.Scenes.Events.PAUSE, this.onPauseTouch);
     this.onBlur = () => this.openPause();
     this.game.events.on(Phaser.Core.Events.BLUR, this.onBlur);
 
     // Handle scene shutdown / cleanup
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this.cleanup, this);
+    setTouchInGame(true);
   }
 
   update(time, delta) {
@@ -334,6 +338,7 @@ export class GameScene extends Phaser.Scene {
   onResume() {
     this.audioManager.setAmbientPaused(false);
     this.inputManager.flush(); // Ignore keys pressed while the pause menu was open
+    setTouchInGame(true);
   }
 
   renderRoadAndParallax(deltaSeconds) {
@@ -673,6 +678,8 @@ export class GameScene extends Phaser.Scene {
     this.underground = null;
     this.game.events.off(Phaser.Core.Events.BLUR, this.onBlur);
     this.events.off(Phaser.Scenes.Events.RESUME, this.onResume, this);
+    this.events.off(Phaser.Scenes.Events.PAUSE, this.onPauseTouch);
+    setTouchInGame(false);
     if (this.audioManager) {
       this.audioManager.destroy();
     }

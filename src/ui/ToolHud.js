@@ -4,6 +4,7 @@ import { FONT, MENU_TONES } from './UiKit.js';
 import { drawUpgradeIcon } from './UpgradeArt.js';
 import { MaskView } from './MaskView.js';
 import { ConsumableView } from './ConsumableView.js';
+import { syncTouchSkills } from '../input/TouchControls.js';
 
 const SLOT = 41;
 
@@ -66,6 +67,7 @@ export class ToolHud {
       const countdown = cooling ? `${Math.ceil(tool.cooldown)}` : '';
       if (time.text !== countdown) time.setText(countdown);
     });
+    syncTouchSkills(this.upgrades.tools);
     const tool = this.upgrades.tools[this.hovered];
     this.tooltip.setVisible(Boolean(tool));
     if (tool) {
