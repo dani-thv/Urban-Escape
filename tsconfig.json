@@ -1,0 +1,42 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "ES2023.Array", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "allowJs": false,
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "baseUrl": ".",
+    "paths": {
+      "@core/*": [
+        "src/core/*"
+      ],
+      "@config/*": [
+        "src/config/*"
+      ],
+      "@entities/*": [
+        "src/entities/*"
+      ],
+      "@input/*": [
+        "src/input/*"
+      ],
+      "@systems/*": [
+        "src/systems/*"
+      ],
+      "@scenes/*": [
+        "src/scenes/*"
+      ],
+      "@ui/*": [
+        "src/ui/*"
+      ]
+    }
+  },
+  "include": [
+    "src",
+    "tests",
+    "netlify"
+  ]
+}

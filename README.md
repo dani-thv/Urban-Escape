@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/banner.svg" alt="Escape LNX Banner" width="880" />
+<img src="docs/escape-lnx-portada.png" alt="Escape LNX" width="681" />
 
 ### *Corre por una ciudad en ruinas. Esquiva lo imposible. No mires atrás.*
 

@@ -1,0 +1,51 @@
+﻿.profile-name-editor {
+  position: fixed;
+  z-index: 1300;
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  width: 246px;
+  height: 42px;
+  margin: 0;
+  transform-origin: left top;
+  color: #fff;
+  font: 900 16px monospace;
+}
+
+.profile-name-editor input,
+.profile-name-editor button {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+}
+
+.profile-name-editor input {
+  flex: 1;
+  outline: none;
+  text-align: right;
+  text-transform: uppercase;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.profile-name-editor input::selection {
+  color: #fff;
+  background: #604a2c;
+}
+
+.profile-name-editor button {
+  cursor: pointer;
+}
+
+.profile-name-editor button:is(:hover, :focus-visible) {
+  color: #e1bd83;
+}
+
+.profile-editing #touch-controls,
+.profile-editing #touch-rotate {
+  display: none;
+}
